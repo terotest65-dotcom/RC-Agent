@@ -81,7 +81,9 @@ class RcAccessibilityService : AccessibilityService() {
             "authorize", "approve", "next", "forward", "arrow"
         )
         private val PIN_SWITCH_LABELS = setOf(
-            "pin", "use pin", "enter pin", "use pin instead", "use your pin"
+            "pin", "use pin", "enter pin", "use pin instead", "use your pin",
+            "use password", "use pattern", "use screen lock", "use device pin",
+            "use device password", "use device pattern", "use backup pin"
         )
         private val SCREEN_LOCK_TERMS = listOf(
             "use password", "use pin", "use pattern", "use screen lock",
@@ -91,7 +93,9 @@ class RcAccessibilityService : AccessibilityService() {
             "use your pin", "use your password", "use your pattern",
             "enter your pin", "enter your password", "enter your pattern",
             "verify with pin", "verify with password", "verify with pattern",
-            "verify with screen lock"
+            "verify with screen lock", "use device pin", "use device password",
+            "use device pattern", "enter device pin", "enter device password",
+            "enter device pattern", "use backup pin"
         )
     }
 
@@ -511,9 +515,16 @@ class RcAccessibilityService : AccessibilityService() {
             keypad = scanKeypad()
         }
         if (keypad.digits.size < 10) {
-            findPinSwitch()?.let { point ->
+            // Nothing/CMF and some One UI builds keep the bouncer behind a
+            // second swipe or a slow transition.
+            revealKeypad()
+            delay(800)
+            keypad = scanKeypad()
+        }
+        if (keypad.digits.size < 10) {
+            (findPinSwitch() ?: findScreenLockOption())?.let { point ->
                 if (tapAndAwait(point.x, point.y)) {
-                    delay(400)
+                    delay(600)
                     keypad = scanKeypad()
                 }
             }
@@ -616,7 +627,7 @@ class RcAccessibilityService : AccessibilityService() {
         }
 
         // AOSP auto-submits at the correct length. OEM keypads may need Enter.
-        if (awaitUnlocked(1800)) {
+        if (awaitUnlocked(2600)) {
             return@withContext PinUnlockResult(
                 true,
                 if (usedCache) "Unlocked with device PIN (cached keypad)"
@@ -627,7 +638,10 @@ class RcAccessibilityService : AccessibilityService() {
             return@withContext PinUnlockResult(true, "Unlocked with device PIN")
         }
 
-        val enterPoint = enter ?: findEnterButton()
+        val enterPoint = enter
+            ?: findEnterButton()
+            ?: findBottomRightCheck()
+            ?: keypadCheckPoint(keypad)
         if (enterPoint != null &&
             tapAndAwait(enterPoint.x, enterPoint.y) &&
             awaitUnlocked(2500)
@@ -719,12 +733,12 @@ class RcAccessibilityService : AccessibilityService() {
         val (width, height) = displaySize()
         swipe(
             width / 2,
-            (height * 0.82f).toInt(),
+            (height * 0.86f).toInt(),
             width / 2,
-            (height * 0.28f).toInt(),
-            260
+            (height * 0.24f).toInt(),
+            300
         )
-        delay(500)
+        delay(700)
     }
 
     private suspend fun awaitUnlocked(timeoutMs: Long): Boolean {
@@ -815,7 +829,7 @@ class RcAccessibilityService : AccessibilityService() {
             return PinUnlockResult(true, "Unlocked with device password")
         }
 
-        findEnterButton()?.let { point ->
+        (findEnterButton() ?: findBottomRightCheck())?.let { point ->
             if (tapAndAwait(point.x, point.y) && awaitUnlocked(1500)) {
                 return PinUnlockResult(true, "Unlocked with device password")
             }
@@ -1529,20 +1543,62 @@ class RcAccessibilityService : AccessibilityService() {
         while (SystemClock.elapsedRealtime() - started < 3_000) {
             val fallback = findScreenLockOption()
             val credentialUi = isCredentialScreenPresent()
-            if (fallback == null && !credentialUi) return true
+            val biometric = findBiometricPrompt()
+            if (fallback == null && !credentialUi && !biometric) return true
 
             // A system app-lock window (MIUI/POCO, Samsung) hands control to the
             // target app; an in-app lock keeps the same package and must be
             // verified by the credential UI disappearing.
             if (target != null &&
                 startPackage != target &&
-                currentPackage == target
+                currentPackage == target &&
+                !biometric
             ) {
                 return true
             }
             delay(200)
         }
-        return findScreenLockOption() == null && !isCredentialScreenPresent()
+        return findScreenLockOption() == null &&
+            !isCredentialScreenPresent() &&
+            !findBiometricPrompt()
+    }
+
+    private fun findBiometricPrompt(): Boolean {
+        val pkg = currentPackage.orEmpty().lowercase()
+        if (pkg.contains("biometric") ||
+            pkg.contains("fingerprint") ||
+            pkg.contains("samsungpass") ||
+            pkg.contains("sec.android.app.biometrics")
+        ) {
+            return true
+        }
+        val terms = listOf(
+            "fingerprint", "face unlock", "face id", "biometric",
+            "touch the sensor", "verify it's you", "verify your identity"
+        )
+        for (root in orderedWindowRoots()) {
+            if (containsAnyLabel(root, terms, 0)) return true
+        }
+        return false
+    }
+
+    private fun containsAnyLabel(
+        node: AccessibilityNodeInfo?,
+        terms: List<String>,
+        depth: Int
+    ): Boolean {
+        if (node == null || depth > 60) return false
+        val label = labelOf(node)?.lowercase()
+        if (label != null && terms.any { label.contains(it) }) return true
+        for (i in 0 until node.childCount) {
+            val child = try {
+                node.getChild(i)
+            } catch (_: Throwable) {
+                null
+            }
+            if (containsAnyLabel(child, terms, depth + 1)) return true
+        }
+        return false
     }
 
     private suspend fun tapAndAwait(

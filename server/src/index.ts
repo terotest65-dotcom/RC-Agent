@@ -41,7 +41,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 15
+const BUILTIN_VERSION = 16
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -149,11 +149,36 @@ const BUILTIN_MACROS: Macro[] = [
       { op: 'waitForIdle' },
       { op: 'appUnlock', package: 'com.phonepe.app' },
       { op: 'tapIfExists', selector: { desc: 'Back' } },
+      {
+        op: 'tapIfExists',
+        selector: { descContains: 'Navigate up', ignoreCase: true }
+      },
       { op: 'tapIfExists', selector: { text: 'Home' } },
+      {
+        op: 'tapIfExists',
+        selector: { descContains: 'Home', ignoreCase: true }
+      },
+      {
+        op: 'tapIfExists',
+        selector: { contains: 'Skip', ignoreCase: true }
+      },
+      {
+        op: 'tapIfExists',
+        selector: { contains: 'Later', ignoreCase: true }
+      },
+      {
+        op: 'tapIfExists',
+        selector: { contains: 'Not now', ignoreCase: true }
+      },
+      { op: 'tapIfExists', selector: { text: 'Allow', ignoreCase: true } },
+      {
+        op: 'tapIfExists',
+        selector: { contains: 'While using the app', ignoreCase: true }
+      },
       {
         op: 'waitFor',
         selector: { contains: 'Check Balance' },
-        timeoutMs: 15000
+        timeoutMs: 25000
       },
       { op: 'tap', selector: { contains: 'Check Balance' } },
       {
@@ -198,11 +223,36 @@ const BUILTIN_MACROS: Macro[] = [
       { op: 'waitForIdle' },
       { op: 'appUnlock', package: 'com.phonepe.app' },
       { op: 'tapIfExists', selector: { desc: 'Back' } },
+      {
+        op: 'tapIfExists',
+        selector: { descContains: 'Navigate up', ignoreCase: true }
+      },
       { op: 'tapIfExists', selector: { text: 'Home' } },
+      {
+        op: 'tapIfExists',
+        selector: { descContains: 'Home', ignoreCase: true }
+      },
+      {
+        op: 'tapIfExists',
+        selector: { contains: 'Skip', ignoreCase: true }
+      },
+      {
+        op: 'tapIfExists',
+        selector: { contains: 'Later', ignoreCase: true }
+      },
+      {
+        op: 'tapIfExists',
+        selector: { contains: 'Not now', ignoreCase: true }
+      },
+      { op: 'tapIfExists', selector: { text: 'Allow', ignoreCase: true } },
+      {
+        op: 'tapIfExists',
+        selector: { contains: 'While using the app', ignoreCase: true }
+      },
       {
         op: 'waitFor',
         selector: { contains: 'To Mobile Number' },
-        timeoutMs: 15000
+        timeoutMs: 25000
       },
       { op: 'tap', selector: { contains: 'To Mobile Number' } },
       {
