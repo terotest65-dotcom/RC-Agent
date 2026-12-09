@@ -230,6 +230,7 @@ export interface Selector {
 }
 
 export type MacroOp =
+  | 'deviceUnlock'
   | 'launch'
   | 'appUnlock'
   | 'waitFor'

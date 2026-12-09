@@ -439,6 +439,7 @@ class OtpNotificationListener : NotificationListenerService() {
 
 | Op | Purpose |
 |---|---|
+| `deviceUnlock` | Wake and unlock the phone if locked; no-op when already unlocked |
 | `launch` | Start an app or open a deep link/URI |
 | `appUnlock` | Run the app-lock flow for a package; no-op when already unlocked |
 | `waitFor` | Poll until a selector appears |

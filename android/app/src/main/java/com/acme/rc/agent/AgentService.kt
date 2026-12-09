@@ -1119,6 +1119,12 @@ class AgentService : Service() {
         var stepDetail: String? = null
 
         when (step.op) {
+            "deviceUnlock" -> {
+                val result = service.unlockDevice()
+                if (!result.ok) return StepResult("failed", result.detail)
+                stepDetail = result.detail
+                delay(500)
+            }
             "launch" -> {
                 val pkg = step.pkg ?: return StepResult("failed", "launch requires package")
                 if (!service.launchApp(pkg)) return StepResult("failed", "launch failed: $pkg")
@@ -1345,7 +1351,7 @@ class AgentService : Service() {
 
     private suspend fun captureForReport(step: Step): Snapshot? {
         return when (step.op) {
-            "waitFor", "waitForIdle", "waitForOtp", "sleep" -> null
+            "waitFor", "waitForIdle", "waitForOtp", "sleep", "deviceUnlock" -> null
             else -> {
                 if (step.secretRef != null || step.secret) return null
                 try {

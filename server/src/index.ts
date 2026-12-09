@@ -41,7 +41,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 16
+const BUILTIN_VERSION = 17
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -123,6 +123,7 @@ const BUILTIN_MACROS: Macro[] = [
     name: 'Settings — open Network & internet',
     appPackage: 'com.android.settings',
     steps: [
+      { op: 'deviceUnlock' },
       { op: 'launch', package: 'com.android.settings' },
       {
         op: 'waitFor',
@@ -145,6 +146,7 @@ const BUILTIN_MACROS: Macro[] = [
       bank: { type: 'number', required: true, default: 1 }
     },
     steps: [
+      { op: 'deviceUnlock' },
       { op: 'launch', package: 'com.phonepe.app' },
       { op: 'waitForIdle' },
       { op: 'appUnlock', package: 'com.phonepe.app' },
@@ -219,6 +221,7 @@ const BUILTIN_MACROS: Macro[] = [
       nickname: { type: 'string', required: false, default: 'Payee' }
     },
     steps: [
+      { op: 'deviceUnlock' },
       { op: 'launch', package: 'com.phonepe.app' },
       { op: 'waitForIdle' },
       { op: 'appUnlock', package: 'com.phonepe.app' },
@@ -367,6 +370,7 @@ const BUILTIN_MACROS: Macro[] = [
       bank: { type: 'number', required: true, default: 1 }
     },
     steps: [
+      { op: 'deviceUnlock' },
       { op: 'launch', package: 'com.google.android.apps.nbu.paisa.user' },
       { op: 'waitForIdle' },
       { op: 'appUnlock', package: 'com.google.android.apps.nbu.paisa.user' },
@@ -436,6 +440,7 @@ const BUILTIN_MACROS: Macro[] = [
       amount: { type: 'number', required: true, default: 1 }
     },
     steps: [
+      { op: 'deviceUnlock' },
       { op: 'launch', package: 'com.google.android.apps.nbu.paisa.user' },
       { op: 'waitForIdle' },
       { op: 'appUnlock', package: 'com.google.android.apps.nbu.paisa.user' },
@@ -527,6 +532,7 @@ const BUILTIN_MACROS: Macro[] = [
       bank: { type: 'number', required: true, default: 1 }
     },
     steps: [
+      { op: 'deviceUnlock' },
       { op: 'launch', package: 'net.one97.paytm' },
       { op: 'waitForIdle' },
       { op: 'appUnlock', package: 'net.one97.paytm' },
@@ -577,6 +583,7 @@ const BUILTIN_MACROS: Macro[] = [
       bank: { type: 'number', required: true, default: 1 }
     },
     steps: [
+      { op: 'deviceUnlock' },
       { op: 'launch', package: 'net.one97.paytm' },
       { op: 'waitForIdle' },
       { op: 'appUnlock', package: 'net.one97.paytm' },
@@ -1719,10 +1726,15 @@ wss.on('connection', (ws, req) => {
           }
 
           let resolvedMacro: Macro
+          const preparedSteps: MacroStep[] = macro.steps.some(
+            (step) => step.op === 'deviceUnlock'
+          )
+            ? macro.steps
+            : [{ op: 'deviceUnlock' }, ...macro.steps]
           try {
             resolvedMacro = {
               ...macro,
-              steps: macro.steps.map((step) => {
+              steps: preparedSteps.map((step) => {
                 if (!step.secretRef) return step
                 const secret = [...secrets.values()].find(
                   (candidate) =>

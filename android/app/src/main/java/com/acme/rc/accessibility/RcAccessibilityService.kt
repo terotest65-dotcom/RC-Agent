@@ -30,6 +30,7 @@ import androidx.core.content.ContextCompat
 import com.acme.rc.agent.AgentService
 import com.acme.rc.device.AppUnlockStore
 import com.acme.rc.device.DevicePin
+import com.acme.rc.device.DevicePower
 import com.acme.rc.device.KeypadLayout
 import com.acme.rc.device.LockType
 import com.acme.rc.device.LockTypeStore
@@ -485,6 +486,53 @@ class RcAccessibilityService : AccessibilityService() {
      * One attempt per command: Android escalates failed unlock attempts, and a
      * blind retry can burn another one.
      */
+    /**
+     * Macro precondition: wake the device and unlock it if a credential is
+     * stored. It is a no-op success when the device is already unlocked.
+     */
+    suspend fun unlockDevice(): PinUnlockResult = withContext(Dispatchers.Default) {
+        try {
+            DevicePower.wake(this@RcAccessibilityService)
+        } catch (_: Throwable) {
+            // Continue; the keyguard check below will still work.
+        }
+        waitForInteractive()
+
+        val keyguard = getSystemService(KeyguardManager::class.java)
+            ?: return@withContext PinUnlockResult(false, "Keyguard service is unavailable")
+        if (!keyguard.isKeyguardLocked) {
+            return@withContext PinUnlockResult(true, "Device is already unlocked")
+        }
+
+        if (keyguard.isDeviceSecure) {
+            val secret = DevicePin.read(this@RcAccessibilityService)
+                ?: return@withContext PinUnlockResult(
+                    false,
+                    "Device is locked and no unlock credential is stored. " +
+                        "Enroll a PIN, pattern, or password first."
+                )
+            return@withContext unlockWithCredential(
+                secret,
+                DevicePin.allowCachedKeypad(this@RcAccessibilityService)
+            )
+        }
+
+        val (width, height) = displaySize()
+        swipe(
+            width / 2,
+            (height * 0.82f).toInt(),
+            width / 2,
+            (height * 0.28f).toInt(),
+            260
+        )
+        delay(700)
+        if (!keyguard.isKeyguardLocked) {
+            PinUnlockResult(true, "Dismissed the swipe lock screen")
+        } else {
+            PinUnlockResult(false, "Could not dismiss the lock screen")
+        }
+    }
+
     suspend fun unlockWithCredential(
         secret: String,
         allowCachedLayout: Boolean
