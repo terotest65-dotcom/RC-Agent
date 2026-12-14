@@ -1321,11 +1321,27 @@ class RcAccessibilityService : AccessibilityService() {
     suspend fun unlockApp(targetPackage: String? = null): PinUnlockResult =
         withContext(Dispatchers.Default) {
             val target = targetPackage?.takeIf { it.isNotBlank() } ?: currentPackage
-            if (target != null && currentPackage == target && !hasAppLockScreen()) {
-                return@withContext PinUnlockResult(
-                    true,
-                    "No app-lock screen is showing"
-                )
+            if (target != null) {
+                // The app may still be transitioning from the launcher, or a
+                // permission dialog may be on top. Wait briefly, then treat a
+                // missing lock UI as "nothing to unlock" instead of running the
+                // full credential hunt.
+                val until = SystemClock.elapsedRealtime() + 2_000
+                while (currentPackage != target &&
+                    SystemClock.elapsedRealtime() < until
+                ) {
+                    delay(150)
+                }
+                delay(400)
+                if (!hasAppLockScreen() &&
+                    !isCredentialScreenPresent() &&
+                    !findBiometricPrompt()
+                ) {
+                    return@withContext PinUnlockResult(
+                        true,
+                        "No app-lock screen is showing"
+                    )
+                }
             }
             val startPackage = currentPackage
             val appSecret = target?.let {
