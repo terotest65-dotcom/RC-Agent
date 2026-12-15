@@ -123,7 +123,11 @@ right-side activity drawer:
   `appUnlock` after `launch` to handle an app-lock prompt; it is a no-op when
   the app is already unlocked. A selector's `index` picks the Nth match
   (1-based) and accepts a `{{param}}`, so a macro can choose the first or second
-  account from a list. Set `ignoreCase` for labels that change case between
+  account from a list. A `select` parameter gives the operator a dropdown of
+  named options; each option can name its own PIN secret, and `enterPin` steps
+  can reference it with `"secretRef": "{{bank.secretRef}}"`. The selected bank
+  shows its PIN status inline and can save a missing PIN without leaving the
+  macro page. Set `ignoreCase` for labels that change case between
   screens, `descContains` for labels exposed as content descriptions, and
   `optional: true` on a best-effort step so it can be skipped.
 - **Recorder** — passive per-app recording: click **Record** on an app, then

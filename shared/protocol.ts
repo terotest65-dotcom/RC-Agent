@@ -283,10 +283,27 @@ export interface MacroStep {
   when?: { param: string; equals?: string; notEquals?: string }
 }
 
+export interface MacroParamOption {
+  label: string
+  value: string | number
+  description?: string
+  /**
+   * Secret used for PIN steps when this option is selected. A step can refer
+   * to it with `secretRef: "{{<param>.secretRef}}"`, so each option (bank)
+   * can use a different PIN.
+   */
+  secretRef?: string
+}
+
 export interface MacroParam {
-  type: 'string' | 'number'
+  type: 'string' | 'number' | 'select'
+  label?: string
+  description?: string
+  placeholder?: string
   required?: boolean
   default?: string | number
+  /** Choices for a `select` param, e.g. bank accounts with per-bank PINs. */
+  options?: MacroParamOption[]
 }
 
 export interface Macro {

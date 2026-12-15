@@ -85,6 +85,9 @@ There is no approval step or separate operator login.
 ## Phase 2 surface
 
 - **Macros** tab: JSON editor, save/delete, per-macro parameter form, Run.
+  Select parameters (bank accounts) render as a dropdown with per-option PIN
+  status; missing bank PINs can be saved inline and are referenced from steps
+  as `{{bank.secretRef}}`.
 - **Recorder** tab: start/stop; live feed of text, taps, scrolls, and window
   changes; a **Text only** toggle to hide everything except typed text; a
   **Typed text** list with every field's final value and **Copy all**; masked

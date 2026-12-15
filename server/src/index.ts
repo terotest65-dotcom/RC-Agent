@@ -25,6 +25,7 @@ import type {
   DeviceState,
   DeviceSummary,
   Macro,
+  MacroParam,
   MacroStep,
   ProbeResult,
   RecordEvent,
@@ -41,7 +42,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 21
+const BUILTIN_VERSION = 22
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -117,6 +118,36 @@ const macros = new Map<string, Macro>()
 const runs = new Map<string, RunRecord>()
 const secrets = new Map<string, StoredSecret>()
 
+function upiBankParam(secretPrefix: string): MacroParam {
+  return {
+    type: 'select',
+    label: 'Bank account',
+    description: 'Choose the linked bank account the app should use.',
+    required: true,
+    default: '1',
+    options: [
+      {
+        value: '1',
+        label: 'Bank account 1',
+        description: 'First account in the app list',
+        secretRef: `${secretPrefix}-upi-pin`
+      },
+      {
+        value: '2',
+        label: 'Bank account 2',
+        description: 'Second account in the app list',
+        secretRef: `${secretPrefix}-upi-pin-2`
+      },
+      {
+        value: '3',
+        label: 'Bank account 3',
+        description: 'Third account in the app list',
+        secretRef: `${secretPrefix}-upi-pin-3`
+      }
+    ]
+  }
+}
+
 const BUILTIN_MACROS: Macro[] = [
   {
     id: 'sample-settings-network',
@@ -140,10 +171,10 @@ const BUILTIN_MACROS: Macro[] = [
   },
   {
     id: 'builtin-phonepe-balance',
-    name: 'PhonePe — check first bank balance',
+    name: 'PhonePe — check bank balance',
     appPackage: 'com.phonepe.app',
     params: {
-      bank: { type: 'number', required: true, default: 1 }
+      bank: upiBankParam('phonepe')
     },
     steps: [
       { op: 'deviceUnlock' },
@@ -218,7 +249,7 @@ const BUILTIN_MACROS: Macro[] = [
       },
       {
         op: 'enterPin',
-        secretRef: 'phonepe-upi-pin',
+        secretRef: '{{bank.secretRef}}',
         submit: true,
         pinMethod: 'click'
       },
@@ -238,10 +269,20 @@ const BUILTIN_MACROS: Macro[] = [
     appPackage: 'com.phonepe.app',
     maxAmount: 100,
     params: {
-      upiId: { type: 'string', required: true },
-      amount: { type: 'number', required: true, default: 1 },
-      bank: { type: 'number', required: true, default: 1 },
-      nickname: { type: 'string', required: false, default: 'Payee' }
+      upiId: {
+        type: 'string',
+        label: 'UPI ID',
+        placeholder: 'name@bank',
+        required: true
+      },
+      amount: {
+        type: 'number',
+        label: 'Amount (₹)',
+        required: true,
+        default: 1
+      },
+      bank: upiBankParam('phonepe'),
+      nickname: { type: 'string', label: 'Nickname', required: false, default: 'Payee' }
     },
     steps: [
       { op: 'deviceUnlock' },
@@ -386,7 +427,7 @@ const BUILTIN_MACROS: Macro[] = [
       { op: 'tap', selector: { text: 'PAY', ignoreCase: true } },
       {
         op: 'enterPin',
-        secretRef: 'phonepe-upi-pin',
+        secretRef: '{{bank.secretRef}}',
         submit: true,
         pinMethod: 'click',
         requireActivity: 'GetCredential'
@@ -408,10 +449,10 @@ const BUILTIN_MACROS: Macro[] = [
   },
   {
     id: 'builtin-gpay-balance',
-    name: 'GPay — check first bank balance',
+    name: 'GPay — check bank balance',
     appPackage: 'com.google.android.apps.nbu.paisa.user',
     params: {
-      bank: { type: 'number', required: true, default: 1 }
+      bank: upiBankParam('gpay')
     },
     steps: [
       { op: 'deviceUnlock' },
@@ -458,7 +499,7 @@ const BUILTIN_MACROS: Macro[] = [
       },
       {
         op: 'enterPin',
-        secretRef: 'gpay-upi-pin',
+        secretRef: '{{bank.secretRef}}',
         submit: true
       },
       {
@@ -481,7 +522,12 @@ const BUILTIN_MACROS: Macro[] = [
     maxAmount: 100,
     params: {
       upiId: { type: 'string', required: true },
-      amount: { type: 'number', required: true, default: 1 }
+      amount: {
+        type: 'number',
+        label: 'Amount (₹)',
+        required: true,
+        default: 1
+      }
     },
     steps: [
       { op: 'deviceUnlock' },
@@ -570,10 +616,10 @@ const BUILTIN_MACROS: Macro[] = [
   },
   {
     id: 'builtin-paytm-balance',
-    name: 'Paytm — check first bank balance',
+    name: 'Paytm — check bank balance',
     appPackage: 'net.one97.paytm',
     params: {
-      bank: { type: 'number', required: true, default: 1 }
+      bank: upiBankParam('paytm')
     },
     steps: [
       { op: 'deviceUnlock' },
@@ -608,7 +654,7 @@ const BUILTIN_MACROS: Macro[] = [
       },
       {
         op: 'enterPin',
-        secretRef: 'paytm-upi-pin',
+        secretRef: '{{bank.secretRef}}',
         submit: true
       },
       {
@@ -630,9 +676,19 @@ const BUILTIN_MACROS: Macro[] = [
     appPackage: 'net.one97.paytm',
     maxAmount: 100,
     params: {
-      upiId: { type: 'string', required: true },
-      amount: { type: 'number', required: true, default: 1 },
-      bank: { type: 'number', required: true, default: 1 }
+      upiId: {
+        type: 'string',
+        label: 'UPI ID',
+        placeholder: 'name@bank',
+        required: true
+      },
+      amount: {
+        type: 'number',
+        label: 'Amount (₹)',
+        required: true,
+        default: 1
+      },
+      bank: upiBankParam('paytm')
     },
     steps: [
       { op: 'deviceUnlock' },
@@ -700,7 +756,7 @@ const BUILTIN_MACROS: Macro[] = [
       { op: 'tap', selector: { contains: 'Pay Securely' } },
       {
         op: 'enterPin',
-        secretRef: 'paytm-upi-pin',
+        secretRef: '{{bank.secretRef}}',
         submit: true,
         requireActivity: 'GetCredential'
       },
@@ -1054,6 +1110,41 @@ function broadcast(message: ServerMessage) {
   for (const admin of admins) {
     if (admin.readyState === admin.OPEN) admin.send(payload)
   }
+}
+
+function paramString(params: Record<string, unknown>, key: string) {
+  const value = params[key]
+  return value == null ? '' : String(value)
+}
+
+function stepConditionMet(
+  when: MacroStep['when'],
+  params: Record<string, unknown>
+) {
+  if (!when) return true
+  const value = paramString(params, when.param)
+  if (when.equals != null && value !== String(when.equals)) return false
+  if (when.notEquals != null && value === String(when.notEquals)) return false
+  return true
+}
+
+function resolveMacroTemplate(
+  template: string,
+  macro: Macro,
+  params: Record<string, unknown>
+) {
+  return template.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_match, raw: string) => {
+    const expression = raw.trim()
+    if (expression.endsWith('.secretRef')) {
+      const key = expression.slice(0, -'.secretRef'.length)
+      const selected = paramString(params, key)
+      const option = macro.params?.[key]?.options?.find(
+        (candidate) => String(candidate.value) === selected
+      )
+      return option?.secretRef ?? ''
+    }
+    return paramString(params, expression)
+  })
 }
 
 function sendMacros(ws: WsSocket) {
@@ -1788,13 +1879,26 @@ wss.on('connection', (ws, req) => {
               ...macro,
               steps: preparedSteps.map((step) => {
                 if (!step.secretRef) return step
+                if (!stepConditionMet(step.when, params)) return step
+                const resolvedRef = resolveMacroTemplate(
+                  step.secretRef,
+                  macro,
+                  params
+                ).trim()
+                if (!resolvedRef) {
+                  throw new Error(
+                    `no PIN secret configured for ${JSON.stringify(
+                      step.secretRef
+                    )}`
+                  )
+                }
                 const secret = [...secrets.values()].find(
                   (candidate) =>
-                    candidate.name === step.secretRef ||
-                    candidate.id === step.secretRef
+                    candidate.name === resolvedRef ||
+                    candidate.id === resolvedRef
                 )
-                if (!secret) throw new Error(`unknown secret: ${step.secretRef}`)
-                return { ...step, text: decryptSecret(secret) }
+                if (!secret) throw new Error(`unknown secret: ${resolvedRef}`)
+                return { ...step, secretRef: resolvedRef, text: decryptSecret(secret) }
               })
             }
           } catch (error) {

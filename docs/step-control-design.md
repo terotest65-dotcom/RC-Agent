@@ -474,6 +474,33 @@ A step can also be conditional on a run parameter:
 
 `when` supports `equals` and `notEquals`; a false condition marks the step `skipped`. Use it to keep the default path unchanged while adding an optional bank-selection branch.
 
+Bank selection can be a named `select` parameter whose options carry their own
+PIN secret. The panel renders a dropdown and shows whether the selected
+option's PIN is saved, with an inline field to save a missing one. Use
+`{{<param>.secretRef}}` in `enterPin` to type the PIN for the selected bank:
+
+```json
+"params": {
+  "bank": {
+    "type": "select",
+    "label": "Bank account",
+    "default": "1",
+    "options": [
+      { "value": "1", "label": "HDFC ••1234", "secretRef": "phonepe-upi-pin" },
+      { "value": "2", "label": "SBI ••5678", "secretRef": "phonepe-upi-pin-2" }
+    ]
+  }
+},
+"steps": [
+  { "op": "tap", "selector": { "contains": "Bank Account", "index": "{{bank}}" } },
+  { "op": "enterPin", "secretRef": "{{bank.secretRef}}", "submit": true }
+]
+```
+
+Conditional steps whose `when` is false do not require their secret, so each
+bank only needs the PIN it uses. Rename the option labels in the macro JSON to
+the actual account names shown in the app.
+
 `tapFirst` can also take a `fallbackSelector` with `fallbackRelativeX` and `fallbackRelativeY`. If none of the listed selectors appear, it taps a point offset from the fallback node's centre by fractions of the screen size — useful when a visible tile is not exposed to accessibility.
 
 **App-level locks.** App PIN/password screens (banking apps, third-party app

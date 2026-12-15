@@ -1905,26 +1905,134 @@ select:focus {
 .params {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 10px;
+  align-items: flex-start;
+  gap: 12px 14px;
+  margin-top: 12px;
+}
+
+.param-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 130px;
+  max-width: 100%;
+}
+
+.param-field-wide {
+  flex: 1 1 230px;
+  min-width: 200px;
 }
 
 .param {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .param span {
+  display: flex;
+  align-items: center;
+  gap: 3px;
   color: var(--muted);
   font-size: 11.5px;
   font-weight: 600;
 }
 
+.param-required {
+  color: var(--primary);
+  font-style: normal;
+}
+
 .param input {
   width: 130px;
-  min-height: 34px;
+  min-height: 36px;
   font-size: 13px;
+}
+
+.param-select {
+  width: 100%;
+  min-width: 180px;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.param-help {
+  color: var(--muted-2);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.bank-pin {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 3px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.bank-pin.pin-ready {
+  border-color: #abefc6;
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.bank-pin.pin-missing {
+  border-color: #fedf89;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+
+.pin-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.pin-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.pin-save-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.pin-save-row input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 9px;
+  font-size: 13px;
+}
+
+.pin-save-row .btn {
+  flex: 0 0 auto;
+}
+
+.pin-ref {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.pin-ref code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 10.5px;
 }
 
 .macro-editor-panel {

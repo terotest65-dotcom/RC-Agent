@@ -5,6 +5,7 @@ import type {
   DeviceSummary,
   Element,
   Macro,
+  MacroParam,
   NotifyPayload,
   PromptMessage,
   RecordEvent,
@@ -738,21 +739,33 @@ export default function App() {
     }
 
     const known = new Set(secrets.flatMap((secret) => [secret.name, secret.id]))
-    const missing = Array.from(
-      new Set(
-        macro.steps
-          .map((step) => step.secretRef)
-          .filter((ref): ref is string => !!ref && !known.has(ref))
-      )
-    )
+    const required = new Set<string>()
+    const unresolved: string[] = []
+    for (const step of macro.steps) {
+      if (!step.secretRef) continue
+      if (!stepConditionMet(step.when, params)) continue
+      const ref = resolveParamTemplate(step.secretRef, macro, params).trim()
+      if (!ref) unresolved.push(step.secretRef)
+      else required.add(ref)
+    }
+    if (unresolved.length > 0) {
+      setRunNotice({
+        ok: false,
+        text: `No PIN secret is configured for the selected option (${unresolved.join(
+          ', '
+        )}). Check the macro definition, then run again.`
+      })
+      return
+    }
+    const missing = [...required].filter((ref) => !known.has(ref))
     if (missing.length > 0) {
       setRunNotice({
         ok: false,
         text: `Missing ${
           missing.length > 1 ? 'secrets' : 'secret'
-        }: ${missing.join(', ')}. Add ${
+        }: ${missing.join(', ')}. Save ${
           missing.length > 1 ? 'them' : 'it'
-        } in Secrets, then run again.`
+        } from the macro's PIN field (or the Secrets tab), then run again.`
       })
       return
     }
@@ -792,6 +805,13 @@ export default function App() {
     sendRaw({ t: 'secretSave', name, value: secretValue })
     setSecretName('')
     setSecretValue('')
+  }
+
+  const saveNamedSecret = (name: string, value: string) => {
+    const trimmed = name.trim()
+    if (!trimmed || !value) return false
+    sendRaw({ t: 'secretSave', name: trimmed, value })
+    return true
   }
 
   const deleteSecret = (id: string) => {
@@ -1369,10 +1389,12 @@ export default function App() {
                           <MacroRow
                             key={macro.id}
                             macro={macro}
+                            secrets={secrets}
                             disabled={runDisabled}
                             onRun={runMacro}
                             onEdit={editMacro}
                             onDelete={deleteMacro}
+                            onSaveSecret={saveNamedSecret}
                           />
                         ))}
                         {macros.length === 0 && (
@@ -3214,28 +3236,118 @@ function formatSmsTime(ts: number) {
   })
 }
 
+const PARAM_LABELS: Record<string, string> = {
+  upiId: 'UPI ID',
+  bank: 'Bank account',
+  amount: 'Amount (₹)',
+  nickname: 'Nickname'
+}
+
+function paramLabel(key: string, param?: MacroParam) {
+  if (param?.label?.trim()) return param.label
+  if (PARAM_LABELS[key]) return PARAM_LABELS[key]
+  const spaced = key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim()
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : key
+}
+
+function initialParamValue(param?: MacroParam) {
+  if (!param) return ''
+  if (param.default != null) return String(param.default)
+  if (param.type === 'select') {
+    return param.options?.[0] ? String(param.options[0].value) : ''
+  }
+  return ''
+}
+
+function resolveParamTemplate(
+  template: string,
+  macro: Macro,
+  params: Record<string, string>
+) {
+  return template.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_match, raw: string) => {
+    const expression = raw.trim()
+    if (expression.endsWith('.secretRef')) {
+      const key = expression.slice(0, -'.secretRef'.length)
+      const selected = params[key] ?? ''
+      const option = macro.params?.[key]?.options?.find(
+        (candidate) => String(candidate.value) === String(selected)
+      )
+      return option?.secretRef ?? ''
+    }
+    return params[expression] ?? ''
+  })
+}
+
+function stepConditionMet(
+  when: Macro['steps'][number]['when'],
+  params: Record<string, string>
+) {
+  if (!when) return true
+  const value = params[when.param] ?? ''
+  if (when.equals != null && String(value) !== String(when.equals)) return false
+  if (when.notEquals != null && String(value) === String(when.notEquals)) {
+    return false
+  }
+  return true
+}
+
 function MacroRow({
   macro,
+  secrets,
   disabled,
   onRun,
   onEdit,
-  onDelete
+  onDelete,
+  onSaveSecret
 }: {
   macro: Macro
+  secrets: SecretInfo[]
   disabled: boolean
   onRun: (macro: Macro, params: Record<string, string>) => void
   onEdit: (macro: Macro) => void
   onDelete: (macro: Macro) => void
+  onSaveSecret: (name: string, value: string) => boolean
 }) {
-  const keys = Object.keys(macro.params ?? {})
+  const paramEntries = Object.entries(macro.params ?? {})
+  const keys = paramEntries.map(([key]) => key)
   const [values, setValues] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {}
-    for (const key of keys) {
-      const value = macro.params?.[key]?.default
-      initial[key] = value == null ? '' : String(value)
+    for (const [key, param] of paramEntries) {
+      initial[key] = initialParamValue(param)
     }
     return initial
   })
+  const [pinDrafts, setPinDrafts] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    setValues((previous) => {
+      const next: Record<string, string> = {}
+      let changed = false
+      for (const [key, param] of Object.entries(macro.params ?? {})) {
+        const current = previous[key]
+        const valid =
+          current !== undefined &&
+          (param.type !== 'select' ||
+            !param.options?.length ||
+            param.options.some(
+              (option) => String(option.value) === String(current)
+            ))
+        next[key] = valid ? current : initialParamValue(param)
+        if (!valid) changed = true
+      }
+      if (Object.keys(previous).length !== keys.length) changed = true
+      return changed || Object.keys(next).length !== Object.keys(previous).length
+        ? next
+        : previous
+    })
+    // Only re-initialise when the macro's parameter schema changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [macro.id, JSON.stringify(macro.params ?? {})])
+
+  const knownSecrets = new Set(secrets.flatMap((secret) => [secret.name, secret.id]))
 
   return (
     <div className="macro-row">
@@ -3252,19 +3364,144 @@ function MacroRow({
             </>
           )}
         </div>
-        {keys.length > 0 && (
+        {paramEntries.length > 0 && (
           <div className="params">
-            {keys.map((key) => (
-              <label key={key} className="param">
-                <span>{key}</span>
-                <input
-                  value={values[key] ?? ''}
-                  onChange={(event) =>
-                    setValues({ ...values, [key]: event.target.value })
-                  }
-                />
-              </label>
-            ))}
+            {paramEntries.map(([key, param]) => {
+              const label = paramLabel(key, param)
+              const value = values[key] ?? ''
+              const options = param.options ?? []
+              if (param.type === 'select' && options.length > 0) {
+                const selected =
+                  options.find(
+                    (option) => String(option.value) === String(value)
+                  ) ?? options[0]
+                const secretRef = selected.secretRef?.trim() ?? ''
+                const tracksSecrets = options.some((option) => !!option.secretRef)
+                const pinReady = !!secretRef && knownSecrets.has(secretRef)
+                const draft = secretRef ? pinDrafts[secretRef] ?? '' : ''
+                return (
+                  <div className="param-field param-field-wide" key={key}>
+                    <label className="param">
+                      <span>
+                        {label}
+                        {param.required && <i className="param-required">*</i>}
+                      </span>
+                      <select
+                        className="param-select"
+                        value={String(selected.value)}
+                        onChange={(event) =>
+                          setValues({ ...values, [key]: event.target.value })
+                        }
+                      >
+                        {options.map((option) => (
+                          <option
+                            key={String(option.value)}
+                            value={String(option.value)}
+                          >
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {selected.description && (
+                      <span className="param-help">{selected.description}</span>
+                    )}
+                    {tracksSecrets && (
+                      <div
+                        className={`bank-pin ${
+                          pinReady ? 'pin-ready' : 'pin-missing'
+                        }`}
+                      >
+                        {pinReady ? (
+                          <span className="pin-status">
+                            <span className="pin-dot" aria-hidden="true" />
+                            PIN ready
+                            <code className="pin-ref">{secretRef}</code>
+                          </span>
+                        ) : secretRef ? (
+                          <>
+                            <span className="pin-status">
+                              <span className="pin-dot" aria-hidden="true" />
+                              No PIN saved for this bank
+                            </span>
+                            <div className="pin-save-row">
+                              <input
+                                type="password"
+                                inputMode="numeric"
+                                autoComplete="off"
+                                placeholder="Enter UPI PIN"
+                                aria-label={`${label} PIN for ${selected.label}`}
+                                value={draft}
+                                onChange={(event) =>
+                                  setPinDrafts({
+                                    ...pinDrafts,
+                                    [secretRef]: event.target.value
+                                  })
+                                }
+                                onKeyDown={(event) => {
+                                  if (
+                                    event.key === 'Enter' &&
+                                    draft.trim() &&
+                                    onSaveSecret(secretRef, draft.trim())
+                                  ) {
+                                    setPinDrafts({ ...pinDrafts, [secretRef]: '' })
+                                  }
+                                }}
+                              />
+                              <button
+                                className="btn btn-primary btn-small"
+                                disabled={!draft.trim()}
+                                onClick={() => {
+                                  if (onSaveSecret(secretRef, draft.trim())) {
+                                    setPinDrafts({
+                                      ...pinDrafts,
+                                      [secretRef]: ''
+                                    })
+                                  }
+                                }}
+                              >
+                                Save PIN
+                              </button>
+                            </div>
+                            <span className="pin-ref">
+                              Stored as <code>{secretRef}</code>
+                            </span>
+                          </>
+                        ) : (
+                          <span className="pin-status">
+                            <span className="pin-dot" aria-hidden="true" />
+                            No PIN reference is configured for this option
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              }
+              return (
+                <div className="param-field" key={key}>
+                  <label className="param">
+                    <span>
+                      {label}
+                      {param.required && <i className="param-required">*</i>}
+                    </span>
+                    <input
+                      type={param.type === 'number' ? 'number' : 'text'}
+                      inputMode={param.type === 'number' ? 'decimal' : undefined}
+                      step={param.type === 'number' ? 'any' : undefined}
+                      placeholder={param.placeholder}
+                      value={value}
+                      onChange={(event) =>
+                        setValues({ ...values, [key]: event.target.value })
+                      }
+                    />
+                  </label>
+                  {param.description && (
+                    <span className="param-help">{param.description}</span>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
       </div>
