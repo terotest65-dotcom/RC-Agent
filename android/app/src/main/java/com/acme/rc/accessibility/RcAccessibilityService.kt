@@ -599,18 +599,12 @@ class RcAccessibilityService : AccessibilityService() {
 
         val expectedType = LockTypeStore.get(this@RcAccessibilityService)
         suspend fun tryPatternOrField(recognizedOnly: Boolean): PinUnlockResult? {
-            val pattern = if (recognizedOnly) {
-                findRecognizedPatternView()
-            } else {
-                findPatternView()
+            findRecognizedPatternView()?.let { bounds ->
+                return enterPattern(bounds, secret)
             }
-            pattern?.let { bounds -> return enterPattern(bounds, secret) }
-            if (!recognizedOnly &&
-                (expectedType == LockType.PATTERN || expectedType == LockType.UNKNOWN)
-            ) {
-                findRelaxedPatternView()?.let { bounds ->
-                    return enterPattern(bounds, secret)
-                }
+            if (!recognizedOnly && hasPatternScreenText()) {
+                val fallback = findUnlabeledPatternView() ?: findRelaxedPatternView()
+                fallback?.let { bounds -> return enterPattern(bounds, secret) }
             }
             findLockScreenField()?.let { field ->
                 enterPassword(field, secret)?.let { return it }
@@ -847,10 +841,11 @@ class RcAccessibilityService : AccessibilityService() {
 
     private suspend fun revealKeypad() {
         val (width, height) = displaySize()
-        // Finger moves up: larger y to smaller y.
+        // Start in the middle of the lock screen. A swipe from the very bottom
+        // edge can be taken as a navigation or wallpaper gesture on some OEMs.
         swipe(
             width / 2,
-            (height * 0.90f).toInt(),
+            (height * 0.58f).toInt(),
             width / 2,
             (height * 0.16f).toInt(),
             320
@@ -862,7 +857,7 @@ class RcAccessibilityService : AccessibilityService() {
         val (width, height) = displaySize()
         swipe(
             width / 2,
-            (height * 0.72f).toInt(),
+            (height * 0.78f).toInt(),
             width / 2,
             (height * 0.20f).toInt(),
             280
@@ -1267,12 +1262,18 @@ class RcAccessibilityService : AccessibilityService() {
      * as an unlabeled, large, clickable square. Use that as a last resort.
      */
     private fun findUnlabeledPatternView(): Rect? {
+        val (width, height) = displaySize()
         var best: Rect? = null
         var bestArea = 0
         for (root in orderedWindowRoots()) {
             collectLargeSquareViews(root, 0) { _, bounds ->
                 val ratio = bounds.width().toFloat() / bounds.height().coerceAtLeast(1)
-                if (ratio in 0.85f..1.15f && bounds.width() > 280) {
+                if (ratio in 0.8f..1.25f &&
+                    bounds.width() >= width * 0.35f &&
+                    bounds.width() <= width * 0.95f &&
+                    bounds.centerX() in (width * 0.3f).toInt()..(width * 0.7f).toInt() &&
+                    bounds.centerY() in (height * 0.2f).toInt()..(height * 0.85f).toInt()
+                ) {
                     val area = bounds.width() * bounds.height()
                     if (area > bestArea) {
                         bestArea = area
@@ -1853,8 +1854,8 @@ class RcAccessibilityService : AccessibilityService() {
 
     private fun hasPatternScreenText(): Boolean {
         val terms = listOf(
-            "draw your pattern", "draw pattern", "draw lock screen pattern",
-            "use pattern"
+            "draw your pattern", "draw pattern", "draw your current pattern",
+            "draw lock screen pattern", "use pattern"
         )
         for (root in orderedWindowRoots()) {
             if (containsAnyLabel(root, terms, 0)) return true
