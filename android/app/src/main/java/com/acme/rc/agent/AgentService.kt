@@ -1001,6 +1001,10 @@ class AgentService : Service() {
         val requireActivity: String?,
         val relativeX: Double,
         val relativeY: Double,
+        val fromX: Double,
+        val fromY: Double,
+        val toX: Double,
+        val toY: Double,
         val condition: StepCondition?
     )
 
@@ -1216,6 +1220,19 @@ class AgentService : Service() {
                 }
                 delay(600)
             }
+            "swipe" -> {
+                if (!service.swipeNormalized(
+                        step.fromX,
+                        step.fromY,
+                        step.toX,
+                        step.toY,
+                        step.ms
+                    )
+                ) {
+                    return StepResult("failed", "swipe failed")
+                }
+                delay(500)
+            }
             "setText" -> {
                 val selector = step.selector
                     ?: return StepResult("failed", "setText requires selector")
@@ -1392,6 +1409,10 @@ class AgentService : Service() {
             ),
             relativeX = obj.optDouble("relativeX", 0.0),
             relativeY = obj.optDouble("relativeY", 0.0),
+            fromX = obj.optDouble("fromX", 0.5),
+            fromY = obj.optDouble("fromY", 0.5),
+            toX = obj.optDouble("toX", 0.5),
+            toY = obj.optDouble("toY", 0.5),
             condition = obj.optJSONObject("when")?.let { condition ->
                 val param = condition.optString("param").takeIf { it.isNotBlank() }
                 if (param == null) {

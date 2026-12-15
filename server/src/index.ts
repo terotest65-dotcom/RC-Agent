@@ -41,7 +41,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 18
+const BUILTIN_VERSION = 19
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -181,13 +181,28 @@ const BUILTIN_MACROS: Macro[] = [
       { op: 'tapIfExists', selector: { text: 'Got it', ignoreCase: true } },
       { op: 'tapIfExists', selector: { text: 'No thanks', ignoreCase: true } },
       {
-        op: 'waitFor',
-        selector: { contains: 'Check Balance', ignoreCase: true },
+        op: 'swipe',
+        fromX: 0.5,
+        fromY: 0.35,
+        toX: 0.5,
+        toY: 0.7,
+        ms: 300
+      },
+      {
+        op: 'waitForFirst',
+        selectors: [
+          { contains: 'Check Balance', ignoreCase: true },
+          { descContains: 'Check Balance', ignoreCase: true }
+        ],
         timeoutMs: 25000
       },
       {
-        op: 'tap',
-        selector: { contains: 'Check Balance', ignoreCase: true }
+        op: 'tapFirst',
+        selectors: [
+          { contains: 'Check Balance', ignoreCase: true },
+          { descContains: 'Check Balance', ignoreCase: true }
+        ],
+        timeoutMs: 5000
       },
       {
         op: 'waitFor',
@@ -262,11 +277,29 @@ const BUILTIN_MACROS: Macro[] = [
       { op: 'tapIfExists', selector: { text: 'Got it', ignoreCase: true } },
       { op: 'tapIfExists', selector: { text: 'No thanks', ignoreCase: true } },
       {
-        op: 'waitFor',
-        selector: { contains: 'To Mobile Number', ignoreCase: true },
+        op: 'swipe',
+        fromX: 0.5,
+        fromY: 0.35,
+        toX: 0.5,
+        toY: 0.7,
+        ms: 300
+      },
+      {
+        op: 'waitForFirst',
+        selectors: [
+          { contains: 'To Mobile Number', ignoreCase: true },
+          { descContains: 'To Mobile Number', ignoreCase: true }
+        ],
         timeoutMs: 25000
       },
-      { op: 'tap', selector: { contains: 'To Mobile Number' } },
+      {
+        op: 'tapFirst',
+        selectors: [
+          { contains: 'To Mobile Number', ignoreCase: true },
+          { descContains: 'To Mobile Number', ignoreCase: true }
+        ],
+        timeoutMs: 5000
+      },
       {
         op: 'waitFor',
         selector: { hintContains: 'UPI' },

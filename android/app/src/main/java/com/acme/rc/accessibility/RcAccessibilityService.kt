@@ -458,6 +458,23 @@ class RcAccessibilityService : AccessibilityService() {
         }
     }
 
+    fun swipeNormalized(
+        fromX: Double,
+        fromY: Double,
+        toX: Double,
+        toY: Double,
+        durationMs: Long
+    ): Boolean {
+        val (width, height) = displaySize()
+        return swipe(
+            (fromX * width).toInt(),
+            (fromY * height).toInt(),
+            (toX * width).toInt(),
+            (toY * height).toInt(),
+            durationMs
+        )
+    }
+
     // ---------------------------------------------------------------------
     // Keyguard PIN entry
     // ---------------------------------------------------------------------
@@ -2428,7 +2445,10 @@ class RcAccessibilityService : AccessibilityService() {
         val out = StringBuilder(value.length)
         var pendingSpace = false
         for (ch in value) {
-            if (ch.isWhitespace()) {
+            if (ch == '\u200B' || ch == '\uFEFF') continue
+            if (ch.isWhitespace() || ch == '\u00A0' || ch == '\u202F' ||
+                ch == '\u2007' || ch == '\u2009' || ch == '\u200A'
+            ) {
                 pendingSpace = true
                 continue
             }

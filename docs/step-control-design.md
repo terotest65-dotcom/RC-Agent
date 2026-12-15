@@ -454,7 +454,7 @@ class OtpNotificationListener : NotificationListenerService() {
 | `enterPin` | Enter a PIN/password into a labeled app keypad or text field; use `secretRef` |
 | `enterDigits` | Enter a whole number into an app keypad, e.g. a payment amount |
 | `scroll` / `scrollUntil` | Scroll container / scroll until selector visible |
-| `swipe` | Raw gesture for sliders/carousels |
+| `swipe` | Normalized swipe gesture for scrolling or pull-to-refresh |
 | `key` | back / home / recents / enter |
 | `waitForOtp` | Wait for an OTP from SMS/notification |
 | `prompt` | Pause and ask the operator for input |

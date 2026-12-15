@@ -241,6 +241,7 @@ export type MacroOp =
   | 'tapIfExists'
   | 'tapFirst'
   | 'tapRelative'
+  | 'swipe'
   | 'setText'
   | 'enterPin'
   | 'enterDigits'
@@ -270,6 +271,10 @@ export interface MacroStep {
   requireActivity?: string
   relativeX?: number
   relativeY?: number
+  fromX?: number
+  fromY?: number
+  toX?: number
+  toY?: number
   /** Skip this step unless the run param matches. */
   when?: { param: string; equals?: string; notEquals?: string }
 }
