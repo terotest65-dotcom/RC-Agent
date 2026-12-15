@@ -619,7 +619,7 @@ class RcAccessibilityService : AccessibilityService() {
         if (keypad.digits.size < 10) {
             tryPatternOrField()?.let { return@withContext it }
         }
-        if (keypad.digits.size < 10) {
+        if (keypad.digits.size < 10 && !hasPatternScreenText()) {
             // Most lock screens need a swipe up before the credential bouncer
             // is shown, especially when biometrics are enrolled.
             revealKeypad()
@@ -628,7 +628,7 @@ class RcAccessibilityService : AccessibilityService() {
         if (keypad.digits.size < 10) {
             tryPatternOrField()?.let { return@withContext it }
         }
-        if (keypad.digits.size < 10) {
+        if (keypad.digits.size < 10 && !hasPatternScreenText()) {
             // Nothing/CMF and some One UI builds keep the bouncer behind a
             // second swipe or a slow transition.
             revealKeypad()
@@ -1250,18 +1250,18 @@ class RcAccessibilityService : AccessibilityService() {
     private fun findRelaxedPatternView(): Rect? {
         val (width, height) = displaySize()
         var best: Rect? = null
-        var bestArea = 0
+        var bestArea = Int.MAX_VALUE
         for (root in orderedWindowRoots()) {
             collectCustomSquareViews(root, 0) { _, bounds ->
                 val ratio = bounds.width().toFloat() / bounds.height().coerceAtLeast(1)
-                if (ratio in 0.8f..1.25f &&
-                    bounds.width() >= width * 0.3f &&
+                if (ratio in 0.55f..1.8f &&
+                    bounds.width() >= width * 0.35f &&
                     bounds.width() <= width * 0.95f &&
                     bounds.centerX() in (width * 0.35f).toInt()..(width * 0.65f).toInt() &&
                     bounds.centerY() in (height * 0.2f).toInt()..(height * 0.8f).toInt()
                 ) {
                     val area = bounds.width() * bounds.height()
-                    if (area > bestArea) {
+                    if (area < bestArea) {
                         bestArea = area
                         best = Rect(bounds)
                     }
@@ -1282,11 +1282,14 @@ class RcAccessibilityService : AccessibilityService() {
             className.contains("TextView") ||
             className.contains("EditText") ||
             className.contains("Image")
+        val isContainer = className.contains("Layout") ||
+            className.contains("ViewGroup")
         val custom = !isControl && (
             className == "android.view.View" ||
                 className.endsWith(".View") ||
                 className.contains("Pattern", ignoreCase = true) ||
-                className.contains("Lock", ignoreCase = true)
+                className.contains("Lock", ignoreCase = true) ||
+                isContainer
             )
         if (custom) {
             val bounds = Rect()
@@ -1804,6 +1807,17 @@ class RcAccessibilityService : AccessibilityService() {
         return findScreenLockOption() == null &&
             !isCredentialScreenPresent() &&
             !findBiometricPrompt()
+    }
+
+    private fun hasPatternScreenText(): Boolean {
+        val terms = listOf(
+            "draw your pattern", "draw pattern", "draw lock screen pattern",
+            "use pattern"
+        )
+        for (root in orderedWindowRoots()) {
+            if (containsAnyLabel(root, terms, 0)) return true
+        }
+        return false
     }
 
     private fun isUpiPinScreenVisible(): Boolean {
