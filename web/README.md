@@ -93,7 +93,8 @@ There is no approval step or separate operator login.
   **Typed text** list with every field's final value and **Copy all**; masked
   bullet fields are cleaned and concatenated.
 - **Runs** tab: run history with per-step status, timing, error, and checkpoint
-  screenshot.
+  screenshot. While a macro is running, a **Live device** view streams frames
+  from the device beside the step list; PIN/secret steps pause the stream.
 - Sample macro `Settings — open Network & internet` is seeded by the relay.
 
 ## Phase 3 surface

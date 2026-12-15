@@ -86,6 +86,7 @@ class AgentService : Service() {
         const val ACTION_RECONNECT = "com.acme.rc.agent.RECONNECT"
         private const val CHANNEL_ID = "rc_agent"
         private const val NOTIFICATION_ID = 41
+        private const val LIVE_FRAME_INTERVAL_MS = 1_000L
         private const val MASK_CHARS = "•●○◦∙·⋅▪▫■□◆◇‣⁃⦁⦿⊙◉*"
 
         @Volatile
@@ -98,6 +99,7 @@ class AgentService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val commandMutex = Mutex()
+    private val captureMutex = Mutex()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val client: OkHttpClient by lazy {
@@ -130,6 +132,8 @@ class AgentService : Service() {
     private val promptDeferred = mutableMapOf<String, CompletableDeferred<String>>()
     private val runVars = mutableMapOf<String, String>()
     private val notifyIds = AtomicInteger(5000)
+    @Volatile
+    private var liveFrameSuppressed: Boolean = false
     private var currentRunId: String? = null
     private var currentSessionId: String? = null
     private var recordAppPackage: String? = null
@@ -866,11 +870,35 @@ class AgentService : Service() {
         sendApps(ws)
     }
 
+    private suspend fun captureFrame(): Snapshot = captureMutex.withLock {
+        service().captureSnapshot()
+    }
+
     private suspend fun captureAndSend() {
-        val snapshot = service().captureSnapshot()
+        val snapshot = captureFrame()
         lastSnapshot = snapshot
         socket?.send(snapshotJson(snapshot).toString())
         socket?.let { sendState(it) }
+    }
+
+    private suspend fun streamLiveFrames(runId: String) {
+        while (true) {
+            try {
+                if (!liveFrameSuppressed) {
+                    val snapshot = captureFrame()
+                    lastSnapshot = snapshot
+                    socket?.send(
+                        snapshotJson(snapshot)
+                            .put("live", true)
+                            .put("runId", runId)
+                            .toString()
+                    )
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "live frame", t)
+            }
+            delay(LIVE_FRAME_INTERVAL_MS)
+        }
     }
 
     private fun sendResult(
@@ -1047,63 +1075,76 @@ class AgentService : Service() {
 
         var status = "success"
         var cancelled = false
+        val liveJob = scope.launch { streamLiveFrames(runId) }
 
-        for ((index, step) in steps.withIndex()) {
-            if (cancelledRuns.remove(runId)) {
-                cancelled = true
-                break
-            }
+        try {
+            for ((index, step) in steps.withIndex()) {
+                if (cancelledRuns.remove(runId)) {
+                    cancelled = true
+                    break
+                }
 
-            val stepStarted = SystemClock.elapsedRealtime()
-            var stepStatus = "ok"
-            var error: String? = null
-            var stepDetail: String? = null
-            var snapshot: Snapshot? = null
+                val stepStarted = SystemClock.elapsedRealtime()
+                var stepStatus = "ok"
+                var error: String? = null
+                var stepDetail: String? = null
+                var snapshot: Snapshot? = null
+                // Do not stream frames while a PIN/secret is on screen.
+                liveFrameSuppressed =
+                    step.secretRef != null ||
+                        step.secret ||
+                        step.op == "enterPin"
 
-            try {
-                val result = executeStep(step, params)
-                if (result.status == "failed" && step.optional) {
-                    stepStatus = "skipped"
-                    error = null
-                } else {
-                    stepStatus = result.status
-                    error = result.error
-                    stepDetail = result.detail
-                    when (result.status) {
-                        "failed" -> status = "failed"
-                        "unverified" -> if (status == "success") status = "unverified"
+                try {
+                    val result = executeStep(step, params)
+                    if (result.status == "failed" && step.optional) {
+                        stepStatus = "skipped"
+                        error = null
+                    } else {
+                        stepStatus = result.status
+                        error = result.error
+                        stepDetail = result.detail
+                        when (result.status) {
+                            "failed" -> status = "failed"
+                            "unverified" -> if (status == "success") status = "unverified"
+                        }
                     }
-                }
-                if (stepStatus != "skipped") {
-                    snapshot = captureForReport(step)
-                }
-            } catch (t: Throwable) {
-                if (step.optional) {
-                    stepStatus = "skipped"
-                } else {
-                    stepStatus = "failed"
-                    error = t.message ?: t.javaClass.simpleName
-                    status = "failed"
-                    try {
-                        snapshot = service().captureSnapshot()
-                    } catch (_: Throwable) {
-                        // Keep the report even if the final screenshot fails.
+                    if (stepStatus != "skipped") {
+                        snapshot = captureForReport(step)
                     }
+                } catch (t: Throwable) {
+                    if (step.optional) {
+                        stepStatus = "skipped"
+                    } else {
+                        stepStatus = "failed"
+                        error = t.message ?: t.javaClass.simpleName
+                        status = "failed"
+                        try {
+                            snapshot = captureFrame()
+                        } catch (_: Throwable) {
+                            // Keep the report even if the final screenshot fails.
+                        }
+                    }
+                } finally {
+                    liveFrameSuppressed = false
                 }
+
+                sendRunStep(
+                    runId = runId,
+                    index = index,
+                    step = step,
+                    status = stepStatus,
+                    ms = SystemClock.elapsedRealtime() - stepStarted,
+                    error = error,
+                    detail = stepDetail,
+                    snapshot = snapshot
+                )
+
+                if (stepStatus == "failed") break
             }
-
-            sendRunStep(
-                runId = runId,
-                index = index,
-                step = step,
-                status = stepStatus,
-                ms = SystemClock.elapsedRealtime() - stepStarted,
-                error = error,
-                detail = stepDetail,
-                snapshot = snapshot
-            )
-
-            if (stepStatus == "failed") break
+        } finally {
+            liveJob.cancel()
+            liveFrameSuppressed = false
         }
 
         if (cancelled || cancelledRuns.remove(runId)) status = "cancelled"
@@ -1386,7 +1427,7 @@ class AgentService : Service() {
             else -> {
                 if (step.secretRef != null || step.secret) return null
                 try {
-                    service().captureSnapshot()
+                    captureFrame()
                 } catch (_: Throwable) {
                     null
                 }

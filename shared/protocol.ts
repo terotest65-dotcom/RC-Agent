@@ -120,6 +120,9 @@ export interface SnapshotMessage {
   elapsedMs: number
   error?: string | null
   secure?: boolean
+  /** Set on periodic frames streamed while a macro run is active. */
+  live?: boolean
+  runId?: string
 }
 
 export type Verdict = 'controllable' | 'partial' | 'blocked'

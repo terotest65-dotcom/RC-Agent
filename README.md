@@ -135,7 +135,8 @@ right-side activity drawer:
   **Stop & save** saves the macro. Live text/tap/scroll feed, text-only
   filter, typed-text list with copy-all.
 - **Runs** — run history with per-step status, timing, errors, and checkpoint
-  screenshots.
+  screenshots. An active run also shows a live device view that streams frames
+  from the phone beside the steps; frames pause while a PIN/secret step runs.
 - **Secrets** — write-only encrypted values for `secretRef` steps.
 
 A sample macro **Settings — open Network & internet** is seeded by the relay.

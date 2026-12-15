@@ -2388,7 +2388,73 @@ select:focus {
   font-weight: 600;
 }
 
+.run-live-grid {
+  display: grid;
+  grid-template-columns: minmax(230px, 300px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.run-live-grid.no-view {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.run-device-view {
+  min-width: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.run-device-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--surface);
+}
+
+.run-device-head h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.run-live-tag .live-dot {
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.run-device-body {
+  padding: 10px;
+}
+
+.run-monitor {
+  max-width: 100%;
+  border-radius: 9px;
+  box-shadow: 0 4px 14px rgba(16, 24, 40, 0.1);
+}
+
+.run-view-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+  padding: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.run-view-hint {
+  margin-top: 8px;
+}
+
 .run-steps {
+  min-width: 0;
   border: 1px solid var(--border-soft);
   border-radius: 9px;
   overflow: hidden;
@@ -3450,6 +3516,14 @@ select:focus {
 }
 
 @media (max-width: 900px) {
+  .run-live-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .run-device-view {
+    max-width: 360px;
+  }
+
   .app {
     display: block;
   }

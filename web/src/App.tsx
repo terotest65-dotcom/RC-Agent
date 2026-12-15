@@ -152,6 +152,7 @@ export default function App() {
   const [devices, setDevices] = useState<DeviceSummary[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [snapshot, setSnapshot] = useState<SnapshotMessage | null>(null)
+  const [liveSnapshot, setLiveSnapshot] = useState<SnapshotMessage | null>(null)
   const [busy, setBusy] = useState(false)
   const [log, setLog] = useState<string[]>([])
   const [editing, setEditing] = useState<{ element: Element; text: string } | null>(null)
@@ -449,6 +450,10 @@ export default function App() {
           break
         case 'snapshot':
           if (msg.deviceId !== selectedRef.current) break
+          if (msg.live && msg.runId) {
+            setLiveSnapshot(msg)
+            break
+          }
           setSnapshot(msg)
           setBusy(false)
           appendLog(
@@ -503,6 +508,7 @@ export default function App() {
           break
         case 'runStarted':
           setRunNotice(null)
+          setLiveSnapshot(null)
           setRuns((prev) => [
             msg.run,
             ...prev.filter((r) => r.id !== msg.run.id)
@@ -615,6 +621,7 @@ export default function App() {
   useEffect(() => {
     if (!selectedId) return
     setSnapshot(null)
+    setLiveSnapshot(null)
     setEditing(null)
     setRecordEvents([])
     setRecording(false)
@@ -1461,6 +1468,7 @@ export default function App() {
                   <RunsPanel
                     runs={runs}
                     selectedId={selectedRunId}
+                    liveSnapshot={liveSnapshot}
                     onSelect={setSelectedRunId}
                   />
                 )}
@@ -3719,13 +3727,17 @@ function RecorderPanel({
 function RunsPanel({
   runs,
   selectedId,
+  liveSnapshot,
   onSelect
 }: {
   runs: RunRecord[]
   selectedId: string | null
+  liveSnapshot: SnapshotMessage | null
   onSelect: (id: string) => void
 }) {
   const selected = runs.find((run) => run.id === selectedId) ?? runs[0]
+  const live =
+    selected && liveSnapshot?.runId === selected.id ? liveSnapshot : null
 
   return (
     <section className="panel">
@@ -3761,7 +3773,7 @@ function RunsPanel({
 
         <div className="run-detail">
           {selected ? (
-            <RunReport run={selected} />
+            <RunReport run={selected} liveSnapshot={live} />
           ) : (
             <div className="editor-placeholder">
               <span>Select a run</span>
@@ -3784,8 +3796,17 @@ function RunStatusBadge({ status }: { status: RunRecord['status'] }) {
   return <span className={`verdict ${className}`}>{status}</span>
 }
 
-function RunReport({ run }: { run: RunRecord }) {
+function RunReport({
+  run,
+  liveSnapshot
+}: {
+  run: RunRecord
+  liveSnapshot: SnapshotMessage | null
+}) {
   const duration = (run.finishedAt ?? Date.now()) - run.startedAt
+  const running = run.status === 'running'
+  const showDeviceView = running || !!liveSnapshot
+  const frame = liveSnapshot
 
   return (
     <div className="run-report">
@@ -3802,38 +3823,97 @@ function RunReport({ run }: { run: RunRecord }) {
 
       {run.error && <p className="error run-error">{run.error}</p>}
 
-      <div className="run-steps">
-        {run.steps.map((step) => (
-          <div className="run-step" key={step.i}>
-            <span className="index">
-              #{String(step.i + 1).padStart(2, '0')}
-            </span>
-            <div className="element-main">
-              <div className="step-line">
-                <span className="step-op">{step.op}</span>
-                <span className={`step-status ${step.status}`}>{step.status}</span>
-              </div>
-              {step.error && <div className="error small">{step.error}</div>}
-              {step.detail && (
-                <div className="step-detail">{step.detail}</div>
-              )}
-              {step.snapshot?.image && (
-                <details>
-                  <summary>
-                    checkpoint · {step.snapshot.w}×{step.snapshot.h}
-                  </summary>
-                  <img
-                    className="checkpoint"
-                    src={`data:image/webp;base64,${step.snapshot.image}`}
-                    alt="checkpoint"
-                  />
-                </details>
+      <div className={`run-live-grid ${showDeviceView ? '' : 'no-view'}`}>
+        {showDeviceView && (
+          <section className="run-device-view" aria-label="Live device view">
+            <div className="run-device-head">
+              <h4>Live device</h4>
+              {running ? (
+                <span className="live-tag run-live-tag">
+                  <span className="live-dot" />
+                  Live
+                </span>
+              ) : (
+                <span className="live-tag">Final frame</span>
               )}
             </div>
-            <span className="step-ms">{step.ms ? `${step.ms} ms` : '—'}</span>
-          </div>
-        ))}
-        {run.steps.length === 0 && <p className="empty">Waiting for steps…</p>}
+            <div className="run-device-body">
+              {frame && !frame.error ? (
+                <>
+                  <div className="monitor run-monitor">
+                    <div className="screen-chrome">
+                      <span className="chrome-pkg">
+                        <span className="live-dot" />
+                        {frame.pkg ?? 'unknown'}
+                      </span>
+                      <span>
+                        {frame.w}×{frame.h}
+                      </span>
+                    </div>
+                    <div
+                      className="snapshot"
+                      style={{ aspectRatio: `${frame.w} / ${frame.h}` }}
+                    >
+                      {frame.image && (
+                        <img
+                          src={`data:image/webp;base64,${frame.image}`}
+                          alt="Live device screen"
+                        />
+                      )}
+                    </div>
+                  </div>
+                  {frame.secure && (
+                    <p className="hint secure-hint run-view-hint">
+                      Android blocked this screenshot (FLAG_SECURE).
+                    </p>
+                  )}
+                </>
+              ) : (
+                <div className="run-view-empty">
+                  {frame?.error
+                    ? frame.error
+                    : running
+                      ? 'Waiting for a live frame from the device…'
+                      : 'No live frame was captured for this run.'}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        <div className="run-steps">
+          {run.steps.map((step) => (
+            <div className="run-step" key={step.i}>
+              <span className="index">
+                #{String(step.i + 1).padStart(2, '0')}
+              </span>
+              <div className="element-main">
+                <div className="step-line">
+                  <span className="step-op">{step.op}</span>
+                  <span className={`step-status ${step.status}`}>{step.status}</span>
+                </div>
+                {step.error && <div className="error small">{step.error}</div>}
+                {step.detail && (
+                  <div className="step-detail">{step.detail}</div>
+                )}
+                {step.snapshot?.image && (
+                  <details>
+                    <summary>
+                      checkpoint · {step.snapshot.w}×{step.snapshot.h}
+                    </summary>
+                    <img
+                      className="checkpoint"
+                      src={`data:image/webp;base64,${step.snapshot.image}`}
+                      alt="checkpoint"
+                    />
+                  </details>
+                )}
+              </div>
+              <span className="step-ms">{step.ms ? `${step.ms} ms` : '—'}</span>
+            </div>
+          ))}
+          {run.steps.length === 0 && <p className="empty">Waiting for steps…</p>}
+        </div>
       </div>
     </div>
   )
