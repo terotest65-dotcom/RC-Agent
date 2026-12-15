@@ -41,7 +41,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 17
+const BUILTIN_VERSION = 18
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -160,6 +160,7 @@ const BUILTIN_MACROS: Macro[] = [
         op: 'tapIfExists',
         selector: { descContains: 'Home', ignoreCase: true }
       },
+      { op: 'tapIfExists', selector: { text: 'Home', ignoreCase: true } },
       {
         op: 'tapIfExists',
         selector: { contains: 'Skip', ignoreCase: true }
@@ -177,12 +178,17 @@ const BUILTIN_MACROS: Macro[] = [
         op: 'tapIfExists',
         selector: { contains: 'While using the app', ignoreCase: true }
       },
+      { op: 'tapIfExists', selector: { text: 'Got it', ignoreCase: true } },
+      { op: 'tapIfExists', selector: { text: 'No thanks', ignoreCase: true } },
       {
         op: 'waitFor',
-        selector: { contains: 'Check Balance' },
+        selector: { contains: 'Check Balance', ignoreCase: true },
         timeoutMs: 25000
       },
-      { op: 'tap', selector: { contains: 'Check Balance' } },
+      {
+        op: 'tap',
+        selector: { contains: 'Check Balance', ignoreCase: true }
+      },
       {
         op: 'waitFor',
         selector: { contains: 'Bank Account' },
@@ -235,6 +241,7 @@ const BUILTIN_MACROS: Macro[] = [
         op: 'tapIfExists',
         selector: { descContains: 'Home', ignoreCase: true }
       },
+      { op: 'tapIfExists', selector: { text: 'Home', ignoreCase: true } },
       {
         op: 'tapIfExists',
         selector: { contains: 'Skip', ignoreCase: true }
@@ -252,9 +259,11 @@ const BUILTIN_MACROS: Macro[] = [
         op: 'tapIfExists',
         selector: { contains: 'While using the app', ignoreCase: true }
       },
+      { op: 'tapIfExists', selector: { text: 'Got it', ignoreCase: true } },
+      { op: 'tapIfExists', selector: { text: 'No thanks', ignoreCase: true } },
       {
         op: 'waitFor',
-        selector: { contains: 'To Mobile Number' },
+        selector: { contains: 'To Mobile Number', ignoreCase: true },
         timeoutMs: 25000
       },
       { op: 'tap', selector: { contains: 'To Mobile Number' } },
@@ -550,8 +559,17 @@ const BUILTIN_MACROS: Macro[] = [
         timeoutMs: 15000
       },
       {
+        op: 'waitFor',
+        selector: { contains: 'Check Balance', ignoreCase: true },
+        timeoutMs: 15000
+      },
+      {
         op: 'tap',
-        selector: { contains: 'Check Balance', index: '{{bank}}' }
+        selector: {
+          contains: 'Check Balance',
+          ignoreCase: true,
+          index: '{{bank}}'
+        }
       },
       {
         op: 'enterPin',
