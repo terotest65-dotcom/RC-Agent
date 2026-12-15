@@ -598,11 +598,16 @@ class RcAccessibilityService : AccessibilityService() {
         waitForInteractive()
 
         val expectedType = LockTypeStore.get(this@RcAccessibilityService)
-        suspend fun tryPatternOrField(): PinUnlockResult? {
-            findPatternView()?.let { bounds ->
-                return enterPattern(bounds, secret)
+        suspend fun tryPatternOrField(recognizedOnly: Boolean): PinUnlockResult? {
+            val pattern = if (recognizedOnly) {
+                findRecognizedPatternView()
+            } else {
+                findPatternView()
             }
-            if (expectedType == LockType.PATTERN || expectedType == LockType.UNKNOWN) {
+            pattern?.let { bounds -> return enterPattern(bounds, secret) }
+            if (!recognizedOnly &&
+                (expectedType == LockType.PATTERN || expectedType == LockType.UNKNOWN)
+            ) {
                 findRelaxedPatternView()?.let { bounds ->
                     return enterPattern(bounds, secret)
                 }
@@ -614,19 +619,19 @@ class RcAccessibilityService : AccessibilityService() {
         }
 
         var keypad = scanKeypad()
-        // The bouncer may already be visible. Check pattern/password before
-        // swiping: a swipe across a visible pattern grid counts as an attempt.
+        // Only a recognized pattern view is trusted before the first swipe.
+        // A biometric-only lock screen can mention a pattern in its text while
+        // showing no pattern pad; relaxed detection runs after the swipe.
         if (keypad.digits.size < 10) {
-            tryPatternOrField()?.let { return@withContext it }
+            tryPatternOrField(recognizedOnly = true)?.let { return@withContext it }
         }
-        if (keypad.digits.size < 10 && !hasPatternScreenText()) {
-            // Most lock screens need a swipe up before the credential bouncer
-            // is shown, especially when biometrics are enrolled.
+        if (keypad.digits.size < 10) {
+            // Swipe up to reveal the credential bouncer.
             revealKeypad()
             keypad = scanKeypad()
         }
         if (keypad.digits.size < 10) {
-            tryPatternOrField()?.let { return@withContext it }
+            tryPatternOrField(recognizedOnly = false)?.let { return@withContext it }
         }
         if (keypad.digits.size < 10 && !hasPatternScreenText()) {
             // Nothing/CMF and some One UI builds keep the bouncer behind a
@@ -636,7 +641,7 @@ class RcAccessibilityService : AccessibilityService() {
             keypad = scanKeypad()
         }
         if (keypad.digits.size < 10) {
-            tryPatternOrField()?.let { return@withContext it }
+            tryPatternOrField(recognizedOnly = false)?.let { return@withContext it }
         }
         if (keypad.digits.size < 10) {
             (findPinSwitch() ?: findScreenLockOption())?.let { point ->
@@ -647,7 +652,7 @@ class RcAccessibilityService : AccessibilityService() {
             }
         }
         if (keypad.digits.size < 10) {
-            tryPatternOrField()?.let { return@withContext it }
+            tryPatternOrField(recognizedOnly = false)?.let { return@withContext it }
         }
 
         val (width, height) = displaySize()
@@ -1196,7 +1201,10 @@ class RcAccessibilityService : AccessibilityService() {
         return focused?.let { editableField(it) } ?: findFirstEditable(root)
     }
 
-    private fun findPatternView(): Rect? {
+    private fun findPatternView(): Rect? =
+        findRecognizedPatternView() ?: findUnlabeledPatternView()
+
+    private fun findRecognizedPatternView(): Rect? {
         var best: Rect? = null
         var bestScore = Float.MIN_VALUE
         for (root in orderedWindowRoots()) {
@@ -1217,7 +1225,7 @@ class RcAccessibilityService : AccessibilityService() {
                 }
             }
         }
-        return best ?: findUnlabeledPatternView()
+        return best
     }
 
     /**
