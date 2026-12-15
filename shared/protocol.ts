@@ -119,6 +119,7 @@ export interface SnapshotMessage {
   maxDepth: number
   elapsedMs: number
   error?: string | null
+  secure?: boolean
 }
 
 export type Verdict = 'controllable' | 'partial' | 'blocked'

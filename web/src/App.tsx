@@ -2237,6 +2237,11 @@ function elementLabel(element: Element) {
   )
 }
 
+function secureMarker(element: Element) {
+  const label = (element.text?.trim() || element.desc?.trim() || '').trim()
+  return label.length > 0 && label.length <= 4 ? label : String(element.i)
+}
+
 function SnapshotCard({
   snapshot,
   busy,
@@ -2282,6 +2287,12 @@ function SnapshotCard({
       </div>
 
       {snapshot?.error && <p className="error">{snapshot.error}</p>}
+      {snapshot?.secure && (
+        <p className="hint secure-hint">
+          Android blocked this screenshot (FLAG_SECURE). The hotspots still
+          work; Element index is open with the element labels.
+        </p>
+      )}
 
       <div className="screen-stage">
         {!snapshot ? (
@@ -2326,7 +2337,11 @@ function SnapshotCard({
                       onClick={() => onTapElement(element)}
                       disabled={busy}
                     >
-                      <span>{element.i}</span>
+                      <span>
+                        {snapshot.secure
+                          ? secureMarker(element)
+                          : element.i}
+                      </span>
                     </button>
                   ))
                 )}
@@ -2340,7 +2355,9 @@ function SnapshotCard({
         <p className="hint view-hint">
           {gridMode
             ? 'Grid mode: tap a cell to send a coordinate tap.'
-            : 'Tap a numbered hotspot to act on an element. The keyboard is in the image; use the input bar above to type.'}
+            : snapshot.secure
+              ? 'Secure frame: use the labelled hotspots, Element index, or the input bar above.'
+              : 'Tap a numbered hotspot to act on an element. The keyboard is in the image; use the input bar above to type.'}
         </p>
       )}
 
@@ -2368,7 +2385,10 @@ function SnapshotCard({
       )}
 
       {snapshot && !snapshot.error && (
-        <details className="element-index">
+        <details
+          className="element-index"
+          open={snapshot.secure ? true : undefined}
+        >
           <summary>
             Element index
             <span className="count">{snapshot.elements.length} nodes</span>

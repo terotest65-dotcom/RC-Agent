@@ -1794,6 +1794,7 @@ class AgentService : Service() {
             .put("maxDepth", snapshot.maxDepth)
             .put("elapsedMs", snapshot.elapsedMs)
             .put("error", snapshot.error ?: JSONObject.NULL)
+            .put("secure", snapshot.secure)
     }
 
     private fun imageBase64(bitmap: Bitmap?): String {

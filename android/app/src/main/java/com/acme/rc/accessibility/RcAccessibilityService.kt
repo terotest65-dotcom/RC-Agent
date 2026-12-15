@@ -250,8 +250,33 @@ class RcAccessibilityService : AccessibilityService() {
             imageBytes = bytes,
             nodeCount = stats.nodeCount,
             maxDepth = stats.maxDepth,
-            elapsedMs = SystemClock.elapsedRealtime() - started
+            elapsedMs = SystemClock.elapsedRealtime() - started,
+            secure = isBlackFrame(scaled)
         )
+    }
+
+    /**
+     * A fully black frame usually means the foreground window has FLAG_SECURE.
+     * Keep the element tree and hotspots, but tell the panel the image is
+     * redacted by Android.
+     */
+    private fun isBlackFrame(bitmap: Bitmap): Boolean {
+        val stepX = max(1, bitmap.width / 24)
+        val stepY = max(1, bitmap.height / 24)
+        var dark = 0
+        var total = 0
+        for (y in 0 until bitmap.height step stepY) {
+            for (x in 0 until bitmap.width step stepX) {
+                val pixel = bitmap.getPixel(x, y)
+                val r = (pixel shr 16) and 0xFF
+                val g = (pixel shr 8) and 0xFF
+                val b = pixel and 0xFF
+                val luminance = (r * 299 + g * 587 + b * 114) / 1000
+                if (luminance < 12) dark++
+                total++
+            }
+        }
+        return total > 0 && dark >= total * 0.99
     }
 
     suspend fun probe(packageName: String): ProbeResult = withContext(Dispatchers.Default) {

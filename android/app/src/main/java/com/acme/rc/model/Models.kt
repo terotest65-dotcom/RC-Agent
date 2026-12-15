@@ -48,7 +48,9 @@ data class Snapshot(
     val nodeCount: Int,
     val maxDepth: Int,
     val error: String? = null,
-    val elapsedMs: Long = 0
+    val elapsedMs: Long = 0,
+    /** The captured frame is black; usually a FLAG_SECURE window. */
+    val secure: Boolean = false
 )
 
 data class ProbeResult(
