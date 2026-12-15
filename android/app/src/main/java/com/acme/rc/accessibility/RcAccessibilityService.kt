@@ -635,9 +635,17 @@ class RcAccessibilityService : AccessibilityService() {
         }
         if (keypad.digits.size < 10 && !hasPatternScreenText()) {
             // Nothing/CMF and some One UI builds keep the bouncer behind a
-            // second swipe or a slow transition.
-            revealKeypad()
-            delay(800)
+            // second, shorter swipe or a slow transition.
+            revealKeypadShort()
+            keypad = scanKeypad()
+        }
+        if (keypad.digits.size < 10) {
+            tryPatternOrField(recognizedOnly = false)?.let { return@withContext it }
+        }
+        if (keypad.digits.size < 10) {
+            // Some lock screens require pressing the fingerprint sensor and
+            // failing biometrics before offering the pattern/PIN fallback.
+            tapFingerprintFallback()
             keypad = scanKeypad()
         }
         if (keypad.digits.size < 10) {
@@ -839,14 +847,40 @@ class RcAccessibilityService : AccessibilityService() {
 
     private suspend fun revealKeypad() {
         val (width, height) = displaySize()
+        // Finger moves up: larger y to smaller y.
         swipe(
             width / 2,
-            (height * 0.86f).toInt(),
+            (height * 0.90f).toInt(),
             width / 2,
-            (height * 0.24f).toInt(),
-            300
+            (height * 0.16f).toInt(),
+            320
         )
         delay(700)
+    }
+
+    private suspend fun revealKeypadShort() {
+        val (width, height) = displaySize()
+        swipe(
+            width / 2,
+            (height * 0.72f).toInt(),
+            width / 2,
+            (height * 0.20f).toInt(),
+            280
+        )
+        delay(700)
+    }
+
+    private suspend fun tapFingerprintFallback() {
+        val control = findBiometricControl()
+        if (control != null) {
+            if (tapAndAwait(control.x, control.y)) {
+                delay(800)
+                return
+            }
+        }
+        val (width, height) = displaySize()
+        tapAndAwait((width * 0.5f).toInt(), (height * 0.86f).toInt())
+        delay(800)
     }
 
     private suspend fun awaitUnlocked(timeoutMs: Long): Boolean {
