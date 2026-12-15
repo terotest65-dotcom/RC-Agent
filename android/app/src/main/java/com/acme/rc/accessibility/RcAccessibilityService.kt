@@ -1332,7 +1332,7 @@ class RcAccessibilityService : AccessibilityService() {
                 ) {
                     delay(150)
                 }
-                delay(400)
+                delay(1_200)
                 var unlockAgain = findUnlockAgainOption()
                 if (unlockAgain == null &&
                     !hasAppLockScreen() &&
@@ -1341,7 +1341,7 @@ class RcAccessibilityService : AccessibilityService() {
                 ) {
                     // A dismissed app lock sometimes shows a delayed "Unlock
                     // app" prompt after the app content has drawn.
-                    delay(400)
+                    delay(600)
                     unlockAgain = findUnlockAgainOption()
                     if (unlockAgain == null &&
                         !hasAppLockScreen() &&
@@ -1384,9 +1384,23 @@ class RcAccessibilityService : AccessibilityService() {
             if (fallback == null && !isCredentialScreenPresent()) {
                 fallback = awaitScreenLockOption(2_500)
             }
+            if (fallback == null &&
+                !isCredentialScreenPresent() &&
+                findBiometricPrompt()
+            ) {
+                // Some OEM biometric sheets hide the Pattern/PIN fallback until
+                // the biometric control is tapped.
+                findBiometricControl()?.let { point ->
+                    if (tapAndAwait(point.x, point.y)) {
+                        delay(600)
+                        fallback = awaitScreenLockOption(2_500)
+                    }
+                }
+            }
+            val fallbackPoint = fallback
             var fallbackTapped = false
-            if (fallback != null) {
-                if (!tapAndAwait(fallback.x, fallback.y)) {
+            if (fallbackPoint != null) {
+                if (!tapAndAwait(fallbackPoint.x, fallbackPoint.y)) {
                     return@withContext PinUnlockResult(
                         false,
                         "Could not open the Use password/PIN/pattern option."
@@ -1512,6 +1526,9 @@ class RcAccessibilityService : AccessibilityService() {
     }
 
     private fun findScreenLockOption(): Point? {
+        // Some OEM biometric sheets show a bare "Pattern", "PIN", or
+        // "Password" button instead of "Use pattern".
+        findClickableLabel(setOf("pattern", "pin", "password"))?.let { return it }
         for (root in orderedWindowRoots()) {
             findClickableLabelContaining(root, SCREEN_LOCK_TERMS, 0)?.let { return it }
         }
@@ -1527,7 +1544,6 @@ class RcAccessibilityService : AccessibilityService() {
         findClickableLabel(setOf("unlock"))?.let { return it }
         val terms = listOf(
             "unlock app", "unlock the app", "unlock this app",
-            "unlock phonepe", "unlock paytm", "unlock gpay", "unlock google pay",
             "unlock to continue", "unlock to use", "unlock now"
         )
         for (root in orderedWindowRoots()) {
@@ -1684,6 +1700,17 @@ class RcAccessibilityService : AccessibilityService() {
             if (containsAnyLabel(root, terms, 0)) return true
         }
         return false
+    }
+
+    private fun findBiometricControl(): Point? {
+        val terms = listOf(
+            "fingerprint", "face unlock", "face id", "biometric",
+            "touch the sensor"
+        )
+        for (root in orderedWindowRoots()) {
+            findClickableLabelContaining(root, terms, 0)?.let { return it }
+        }
+        return null
     }
 
     private fun containsAnyLabel(
