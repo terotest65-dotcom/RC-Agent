@@ -929,11 +929,14 @@ class RcAccessibilityService : AccessibilityService() {
         if (!requireActivity.isNullOrBlank()) {
             val activityDeadline = SystemClock.elapsedRealtime() + 10_000
             while (SystemClock.elapsedRealtime() < activityDeadline &&
-                currentActivity?.contains(requireActivity, ignoreCase = true) != true
+                currentActivity?.contains(requireActivity, ignoreCase = true) != true &&
+                !isUpiPinScreenVisible()
             ) {
                 delay(200)
             }
-            if (currentActivity?.contains(requireActivity, ignoreCase = true) != true) {
+            if (currentActivity?.contains(requireActivity, ignoreCase = true) != true &&
+                !isUpiPinScreenVisible()
+            ) {
                 return@withContext PinUnlockResult(
                     false,
                     "$purpose screen not open: expected $requireActivity, current " +
@@ -1698,6 +1701,16 @@ class RcAccessibilityService : AccessibilityService() {
         return findScreenLockOption() == null &&
             !isCredentialScreenPresent() &&
             !findBiometricPrompt()
+    }
+
+    private fun isUpiPinScreenVisible(): Boolean {
+        val terms = listOf(
+            "upi pin", "enter upi pin", "enter pin", "enter your pin"
+        )
+        for (root in orderedWindowRoots()) {
+            if (containsAnyLabel(root, terms, 0)) return true
+        }
+        return false
     }
 
     private fun findBiometricPrompt(): Boolean {
