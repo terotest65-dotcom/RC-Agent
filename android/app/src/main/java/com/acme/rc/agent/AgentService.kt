@@ -1001,6 +1001,9 @@ class AgentService : Service() {
         val requireActivity: String?,
         val relativeX: Double,
         val relativeY: Double,
+        val fallbackSelector: Selector?,
+        val fallbackRelativeX: Double,
+        val fallbackRelativeY: Double,
         val fromX: Double,
         val fromY: Double,
         val toX: Double,
@@ -1202,12 +1205,23 @@ class AgentService : Service() {
                     match = selectors.firstOrNull { service.exists(it) }
                 }
                 if (match == null) {
-                    return StepResult(
-                        "failed",
-                        "none of the tapFirst selectors appeared"
-                    )
-                }
-                if (!service.tapSelector(match)) {
+                    val fallback = step.fallbackSelector
+                        ?: return StepResult(
+                            "failed",
+                            "none of the tapFirst selectors appeared"
+                        )
+                    if (!service.tapRelative(
+                            fallback,
+                            step.fallbackRelativeX,
+                            step.fallbackRelativeY
+                        )
+                    ) {
+                        return StepResult(
+                            "failed",
+                            "none of the tapFirst selectors appeared and the fallback tap failed"
+                        )
+                    }
+                } else if (!service.tapSelector(match)) {
                     return StepResult("failed", "tap failed")
                 }
                 delay(600)
@@ -1409,6 +1423,12 @@ class AgentService : Service() {
             ),
             relativeX = obj.optDouble("relativeX", 0.0),
             relativeY = obj.optDouble("relativeY", 0.0),
+            fallbackSelector = parseSelector(
+                obj.optJSONObject("fallbackSelector"),
+                params
+            ),
+            fallbackRelativeX = obj.optDouble("fallbackRelativeX", 0.0),
+            fallbackRelativeY = obj.optDouble("fallbackRelativeY", 0.0),
             fromX = obj.optDouble("fromX", 0.5),
             fromY = obj.optDouble("fromY", 0.5),
             toX = obj.optDouble("toX", 0.5),

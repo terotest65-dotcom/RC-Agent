@@ -474,6 +474,8 @@ A step can also be conditional on a run parameter:
 
 `when` supports `equals` and `notEquals`; a false condition marks the step `skipped`. Use it to keep the default path unchanged while adding an optional bank-selection branch.
 
+`tapFirst` can also take a `fallbackSelector` with `fallbackRelativeX` and `fallbackRelativeY`. If none of the listed selectors appear, it taps a point offset from the fallback node's centre by fractions of the screen size — useful when a visible tile is not exposed to accessibility.
+
 **App-level locks.** App PIN/password screens (banking apps, third-party app
 lockers) are ordinary app windows, not the keyguard, so the system lock rules do
 not apply. Use `enterPin` with a `secretRef` from the Secrets tab:

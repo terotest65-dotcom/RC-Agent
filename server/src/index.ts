@@ -41,7 +41,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 19
+const BUILTIN_VERSION = 20
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -191,10 +191,10 @@ const BUILTIN_MACROS: Macro[] = [
       {
         op: 'waitForFirst',
         selectors: [
-          { contains: 'Check Balance', ignoreCase: true },
-          { descContains: 'Check Balance', ignoreCase: true }
+          { contains: 'To Mobile Number', ignoreCase: true },
+          { descContains: 'To Mobile Number', ignoreCase: true }
         ],
-        timeoutMs: 25000
+        timeoutMs: 15000
       },
       {
         op: 'tapFirst',
@@ -202,7 +202,10 @@ const BUILTIN_MACROS: Macro[] = [
           { contains: 'Check Balance', ignoreCase: true },
           { descContains: 'Check Balance', ignoreCase: true }
         ],
-        timeoutMs: 5000
+        fallbackSelector: { contains: 'To Mobile Number', ignoreCase: true },
+        fallbackRelativeX: 0.74,
+        fallbackRelativeY: 0,
+        timeoutMs: 6000
       },
       {
         op: 'waitFor',

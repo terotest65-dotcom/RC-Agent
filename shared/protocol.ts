@@ -271,6 +271,9 @@ export interface MacroStep {
   requireActivity?: string
   relativeX?: number
   relativeY?: number
+  fallbackSelector?: Selector
+  fallbackRelativeX?: number
+  fallbackRelativeY?: number
   fromX?: number
   fromY?: number
   toX?: number
