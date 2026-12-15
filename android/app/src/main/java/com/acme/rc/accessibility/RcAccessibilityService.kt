@@ -597,12 +597,36 @@ class RcAccessibilityService : AccessibilityService() {
 
         waitForInteractive()
 
+        val expectedType = LockTypeStore.get(this@RcAccessibilityService)
+        suspend fun tryPatternOrField(): PinUnlockResult? {
+            findPatternView()?.let { bounds ->
+                return enterPattern(bounds, secret)
+            }
+            if (expectedType == LockType.PATTERN || expectedType == LockType.UNKNOWN) {
+                findRelaxedPatternView()?.let { bounds ->
+                    return enterPattern(bounds, secret)
+                }
+            }
+            findLockScreenField()?.let { field ->
+                enterPassword(field, secret)?.let { return it }
+            }
+            return null
+        }
+
         var keypad = scanKeypad()
+        // The bouncer may already be visible. Check pattern/password before
+        // swiping: a swipe across a visible pattern grid counts as an attempt.
+        if (keypad.digits.size < 10) {
+            tryPatternOrField()?.let { return@withContext it }
+        }
         if (keypad.digits.size < 10) {
             // Most lock screens need a swipe up before the credential bouncer
             // is shown, especially when biometrics are enrolled.
             revealKeypad()
             keypad = scanKeypad()
+        }
+        if (keypad.digits.size < 10) {
+            tryPatternOrField()?.let { return@withContext it }
         }
         if (keypad.digits.size < 10) {
             // Nothing/CMF and some One UI builds keep the bouncer behind a
@@ -612,6 +636,9 @@ class RcAccessibilityService : AccessibilityService() {
             keypad = scanKeypad()
         }
         if (keypad.digits.size < 10) {
+            tryPatternOrField()?.let { return@withContext it }
+        }
+        if (keypad.digits.size < 10) {
             (findPinSwitch() ?: findScreenLockOption())?.let { point ->
                 if (tapAndAwait(point.x, point.y)) {
                     delay(600)
@@ -619,27 +646,12 @@ class RcAccessibilityService : AccessibilityService() {
                 }
             }
         }
+        if (keypad.digits.size < 10) {
+            tryPatternOrField()?.let { return@withContext it }
+        }
 
         val (width, height) = displaySize()
         val rotation = currentRotation()
-
-        // No numeric keypad: this is a password/hidden-field bouncer. The
-        // keyguard exposes a focused EditText, and ACTION_SET_TEXT handles the
-        // whole credential at once.
-        if (keypad.digits.size < 10) {
-            findLockScreenField()?.let { field ->
-                enterPassword(field, secret)?.let { return@withContext it }
-            }
-        }
-
-        // Pattern bouncers expose a square LockPatternView with no per-dot
-        // nodes. Derive the 3x3 dot centers from the view bounds and trace the
-        // stored 1–9 sequence in one continuous gesture.
-        if (keypad.digits.size < 10) {
-            findPatternView()?.let { bounds ->
-                return@withContext enterPattern(bounds, secret)
-            }
-        }
 
         var digits = keypad.digits
         var enter = keypad.enter
@@ -682,7 +694,8 @@ class RcAccessibilityService : AccessibilityService() {
             return@withContext PinUnlockResult(
                 false,
                 "Lock-screen field or keypad not exposed to accessibility " +
-                    "(${keypad.digits.size}/10 keys found). Unlock on the device."
+                    "(${keypad.digits.size}/10 keys found, expected $expectedType). " +
+                    "Unlock on the device."
             )
         }
 
@@ -1227,6 +1240,71 @@ class RcAccessibilityService : AccessibilityService() {
             }
         }
         return best
+    }
+
+    /**
+     * Some OEM guard screens draw the pattern in an unlabeled custom View that
+     * is not marked clickable. The enrolled lock type gates this fallback so a
+     * PIN/ password bouncer is not mistaken for a pattern.
+     */
+    private fun findRelaxedPatternView(): Rect? {
+        val (width, height) = displaySize()
+        var best: Rect? = null
+        var bestArea = 0
+        for (root in orderedWindowRoots()) {
+            collectCustomSquareViews(root, 0) { _, bounds ->
+                val ratio = bounds.width().toFloat() / bounds.height().coerceAtLeast(1)
+                if (ratio in 0.8f..1.25f &&
+                    bounds.width() >= width * 0.3f &&
+                    bounds.width() <= width * 0.95f &&
+                    bounds.centerX() in (width * 0.35f).toInt()..(width * 0.65f).toInt() &&
+                    bounds.centerY() in (height * 0.2f).toInt()..(height * 0.8f).toInt()
+                ) {
+                    val area = bounds.width() * bounds.height()
+                    if (area > bestArea) {
+                        bestArea = area
+                        best = Rect(bounds)
+                    }
+                }
+            }
+        }
+        return best
+    }
+
+    private fun collectCustomSquareViews(
+        node: AccessibilityNodeInfo?,
+        depth: Int,
+        onMatch: (AccessibilityNodeInfo, Rect) -> Unit
+    ) {
+        if (node == null || depth > 60) return
+        val className = node.className?.toString().orEmpty()
+        val isControl = className.contains("Button") ||
+            className.contains("TextView") ||
+            className.contains("EditText") ||
+            className.contains("Image")
+        val custom = !isControl && (
+            className == "android.view.View" ||
+                className.endsWith(".View") ||
+                className.contains("Pattern", ignoreCase = true) ||
+                className.contains("Lock", ignoreCase = true)
+            )
+        if (custom) {
+            val bounds = Rect()
+            try {
+                node.getBoundsInScreen(bounds)
+            } catch (_: Throwable) {
+                bounds.setEmpty()
+            }
+            if (!bounds.isEmpty) onMatch(node, bounds)
+        }
+        for (i in 0 until node.childCount) {
+            val child = try {
+                node.getChild(i)
+            } catch (_: Throwable) {
+                null
+            }
+            collectCustomSquareViews(child, depth + 1, onMatch)
+        }
     }
 
     private fun collectLargeSquareViews(
