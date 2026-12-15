@@ -1333,17 +1333,39 @@ class RcAccessibilityService : AccessibilityService() {
                     delay(150)
                 }
                 delay(400)
-                if (!hasAppLockScreen() &&
+                var unlockAgain = findUnlockAgainOption()
+                if (unlockAgain == null &&
+                    !hasAppLockScreen() &&
                     !isCredentialScreenPresent() &&
                     !findBiometricPrompt()
                 ) {
-                    return@withContext PinUnlockResult(
-                        true,
-                        "No app-lock screen is showing"
-                    )
+                    // A dismissed app lock sometimes shows a delayed "Unlock
+                    // app" prompt after the app content has drawn.
+                    delay(400)
+                    unlockAgain = findUnlockAgainOption()
+                    if (unlockAgain == null &&
+                        !hasAppLockScreen() &&
+                        !isCredentialScreenPresent() &&
+                        !findBiometricPrompt()
+                    ) {
+                        return@withContext PinUnlockResult(
+                            true,
+                            "No app-lock screen is showing"
+                        )
+                    }
                 }
             }
             val startPackage = currentPackage
+            var unlockAgain = findUnlockAgainOption()
+            if (unlockAgain != null) {
+                if (!tapAndAwait(unlockAgain.x, unlockAgain.y)) {
+                    return@withContext PinUnlockResult(
+                        false,
+                        "Could not tap the app's Unlock button."
+                    )
+                }
+                delay(700)
+            }
             val appSecret = target?.let {
                 AppUnlockStore.read(this@RcAccessibilityService, it)
             }
@@ -1492,6 +1514,24 @@ class RcAccessibilityService : AccessibilityService() {
     private fun findScreenLockOption(): Point? {
         for (root in orderedWindowRoots()) {
             findClickableLabelContaining(root, SCREEN_LOCK_TERMS, 0)?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * The "Unlock app / Unlock" prompt shown after an app lock was dismissed
+     * without authenticating. Tapping it brings the biometric/PIN/pattern sheet
+     * back; it is not itself a credential screen.
+     */
+    private fun findUnlockAgainOption(): Point? {
+        findClickableLabel(setOf("unlock"))?.let { return it }
+        val terms = listOf(
+            "unlock app", "unlock the app", "unlock this app",
+            "unlock phonepe", "unlock paytm", "unlock gpay", "unlock google pay",
+            "unlock to continue", "unlock to use", "unlock now"
+        )
+        for (root in orderedWindowRoots()) {
+            findClickableLabelContaining(root, terms, 0)?.let { return it }
         }
         return null
     }
