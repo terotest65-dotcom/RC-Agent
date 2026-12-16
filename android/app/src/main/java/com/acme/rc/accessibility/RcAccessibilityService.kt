@@ -602,7 +602,9 @@ class RcAccessibilityService : AccessibilityService() {
             findRecognizedPatternView()?.let { bounds ->
                 return enterPattern(bounds, secret)
             }
-            if (!recognizedOnly && hasPatternScreenText()) {
+            if (!recognizedOnly &&
+                (hasPatternScreenText() || expectedType == LockType.PATTERN)
+            ) {
                 val fallback = findUnlabeledPatternView() ?: findRelaxedPatternView()
                 fallback?.let { bounds -> return enterPattern(bounds, secret) }
             }
@@ -627,9 +629,9 @@ class RcAccessibilityService : AccessibilityService() {
         if (keypad.digits.size < 10) {
             tryPatternOrField(recognizedOnly = false)?.let { return@withContext it }
         }
-        if (keypad.digits.size < 10 && !hasPatternScreenText()) {
-            // Nothing/CMF and some One UI builds keep the bouncer behind a
-            // second, shorter swipe or a slow transition.
+        if (keypad.digits.size < 10) {
+            // A second, lower/middle swipe covers OEMs that need a different
+            // reveal gesture than the first one.
             revealKeypadShort()
             keypad = scanKeypad()
         }
@@ -841,26 +843,29 @@ class RcAccessibilityService : AccessibilityService() {
 
     private suspend fun revealKeypad() {
         val (width, height) = displaySize()
-        // Start in the middle of the lock screen. A swipe from the very bottom
-        // edge can be taken as a navigation or wallpaper gesture on some OEMs.
+        // Start in the lower part of the lock screen. Swiping from the very
+        // bottom edge can trigger the navigation gesture, while starting high
+        // on the clock/widget area does not reveal the Samsung bouncer.
         swipe(
             width / 2,
-            (height * 0.58f).toInt(),
+            (height * 0.82f).toInt(),
             width / 2,
-            (height * 0.16f).toInt(),
+            (height * 0.18f).toInt(),
             320
         )
-        delay(700)
+        delay(800)
     }
 
     private suspend fun revealKeypadShort() {
         val (width, height) = displaySize()
+        // Some OEMs (Nothing/CMF) need a second swipe from the middle after
+        // the first reveal attempt.
         swipe(
             width / 2,
-            (height * 0.78f).toInt(),
+            (height * 0.55f).toInt(),
             width / 2,
-            (height * 0.20f).toInt(),
-            280
+            (height * 0.14f).toInt(),
+            300
         )
         delay(700)
     }
