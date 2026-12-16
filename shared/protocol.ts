@@ -259,7 +259,7 @@ export type MacroOp =
 export interface MacroStep {
   op: MacroOp
   package?: string
-  /** Base URI for `openUri`, e.g. `upi://pay`. */
+  /** Base URI for `openUri`, e.g. `upi://pay` or an app-specific UPI scheme. */
   uri?: string
   /** Query parameters for `openUri`; values may use `{{param}}`. */
   query?: Record<string, string>

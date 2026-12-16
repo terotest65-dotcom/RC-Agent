@@ -85,8 +85,9 @@ There is no approval step or separate operator login.
 ## Phase 2 surface
 
 - **Macros** tab: a **Quick UPI pay** card picks PhonePe, Google Pay, or Paytm,
-  takes UPI ID, payee name, amount, and bank account, and launches the app via a
-  `upi://pay` link with per-bank PIN selection. The JSON editor, save/delete,
+  takes UPI ID, payee name, amount, bank account, and a per-app link choice
+  (app-specific scheme such as `phonepe://pay` / `tez://upi/pay` /
+  `paytmmp://pay`, or generic `upi://pay` fallback) with per-bank PIN selection. The JSON editor, save/delete,
   per-macro parameter forms, and Run remain below. Select parameters render as a
   dropdown with per-option PIN status; missing bank PINs can be saved inline
   and are referenced from steps as `{{bank.secretRef}}`.

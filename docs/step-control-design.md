@@ -502,8 +502,13 @@ Conditional steps whose `when` is false do not require their secret, so each
 bank only needs the PIN it uses. Rename the option labels in the macro JSON to
 the actual account names shown in the app.
 
-**UPI quick-pay links.** `openUri` opens a validated `upi://pay` intent in the
-target app with URL-encoded parameters. The agent defaults `cu=INR`, payment
+**UPI quick-pay links.** `openUri` opens a validated UPI intent in the target
+app with URL-encoded parameters. Supported base schemes are `upi://pay` plus
+the app-specific `phonepe://pay`, `phonepe://upi/pay`, `tez://upi/pay`,
+`gpay://upi/pay`, `paytmmp://pay`, and `paytmmp://upi/pay` variants. The
+built-in quick-pay macros default to app-specific links and expose a
+**Payment link** parameter so the operator can switch back to generic
+`upi://pay` for testing. The agent defaults `cu=INR`, payment
 reference (`tr`), and fallback payee name, and validates the VPA and amount:
 
 ```json

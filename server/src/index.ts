@@ -42,7 +42,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 23
+const BUILTIN_VERSION = 24
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -148,7 +148,32 @@ function upiBankParam(secretPrefix: string): MacroParam {
   }
 }
 
-function quickPayParams(secretPrefix: string) {
+function quickPayLinkParam(appLabel: string, appScheme: string): MacroParam {
+  return {
+    type: 'select',
+    label: 'Payment link',
+    description:
+      'App-specific links are experimental; switch to the standard UPI link if blocked.',
+    required: true,
+    default: appScheme,
+    options: [
+      {
+        value: appScheme,
+        label: `${appLabel} link (${appScheme})`
+      },
+      {
+        value: 'upi://pay',
+        label: 'Standard UPI link (upi://pay)'
+      }
+    ]
+  }
+}
+
+function quickPayParams(
+  secretPrefix: string,
+  appLabel: string,
+  appScheme: string
+) {
   return {
     upiId: {
       type: 'string' as const,
@@ -169,7 +194,8 @@ function quickPayParams(secretPrefix: string) {
       required: true,
       default: 1
     },
-    bank: upiBankParam(secretPrefix)
+    bank: upiBankParam(secretPrefix),
+    link: quickPayLinkParam(appLabel, appScheme)
   }
 }
 
@@ -177,7 +203,7 @@ function upiOpenStep(appPackage: string): MacroStep {
   return {
     op: 'openUri',
     package: appPackage,
-    uri: 'upi://pay',
+    uri: '{{link}}',
     query: {
       pa: '{{upiId}}',
       pn: '{{payeeName}}',
@@ -828,7 +854,7 @@ const BUILTIN_MACROS: Macro[] = [
     name: 'PhonePe — quick pay via UPI link',
     appPackage: 'com.phonepe.app',
     maxAmount: 100,
-    params: quickPayParams('phonepe'),
+    params: quickPayParams('phonepe', 'PhonePe', 'phonepe://pay'),
     steps: [
       { op: 'deviceUnlock' },
       upiOpenStep('com.phonepe.app'),
@@ -905,7 +931,7 @@ const BUILTIN_MACROS: Macro[] = [
     name: 'GPay — quick pay via UPI link',
     appPackage: 'com.google.android.apps.nbu.paisa.user',
     maxAmount: 100,
-    params: quickPayParams('gpay'),
+    params: quickPayParams('gpay', 'GPay', 'tez://upi/pay'),
     steps: [
       { op: 'deviceUnlock' },
       upiOpenStep('com.google.android.apps.nbu.paisa.user'),
@@ -947,7 +973,7 @@ const BUILTIN_MACROS: Macro[] = [
     name: 'Paytm — quick pay via UPI link',
     appPackage: 'net.one97.paytm',
     maxAmount: 100,
-    params: quickPayParams('paytm'),
+    params: quickPayParams('paytm', 'Paytm', 'paytmmp://pay'),
     steps: [
       { op: 'deviceUnlock' },
       upiOpenStep('net.one97.paytm'),

@@ -1223,7 +1223,11 @@ class AgentService : Service() {
                 }
                 val pkg = step.pkg
                 if (!service.openUri(rawUri, pkg, query)) {
-                    return StepResult("failed", "openUri failed${pkg?.let { " for $it" } ?: ""}")
+                    val base = rawUri.substringBefore("?").take(64)
+                    return StepResult(
+                        "failed",
+                        "openUri failed: $base${pkg?.let { " in $it" } ?: ""}"
+                    )
                 }
                 delay(1500)
                 if (pkg != null) {

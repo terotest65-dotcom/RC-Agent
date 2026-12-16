@@ -1864,6 +1864,14 @@ select:focus {
   line-height: 1.45;
 }
 
+.quick-pay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .quick-pay-apps {
   display: inline-flex;
   gap: 3px;
@@ -1871,6 +1879,23 @@ select:focus {
   border: 1px solid var(--border);
   border-radius: 9px;
   background: var(--surface);
+}
+
+.quick-link-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.quick-link-select select {
+  width: auto;
+  max-width: 230px;
+  min-height: 34px;
+  padding: 0 8px;
+  font-size: 12px;
 }
 
 .quick-app {

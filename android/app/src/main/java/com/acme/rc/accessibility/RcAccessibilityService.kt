@@ -365,14 +365,20 @@ class RcAccessibilityService : AccessibilityService() {
         } catch (_: Throwable) {
             return false
         }
-        if (!"upi".equals(parsed.scheme, ignoreCase = true) ||
-            !"pay".equals(parsed.authority, ignoreCase = true)
-        ) {
-            return false
+        val scheme = parsed.scheme?.lowercase()
+        val authority = parsed.authority?.lowercase()
+        val path = parsed.path?.trim('/')?.lowercase() ?: ""
+        val allowed = when (scheme) {
+            "upi" -> authority == "pay" && path.isEmpty()
+            "phonepe" -> authority == "pay" ||
+                (authority == "upi" && path == "pay")
+            "tez", "gpay" -> authority == "upi" && path == "pay"
+            "paytmmp" -> authority == "pay" ||
+                (authority == "upi" && path == "pay")
+            else -> false
         }
-        val builder = Uri.Builder()
-            .scheme("upi")
-            .authority("pay")
+        if (!allowed) return false
+        val builder = parsed.buildUpon().clearQuery()
         for ((key, value) in query) {
             if (key.isNotBlank() && value.isNotBlank()) {
                 builder.appendQueryParameter(key, value)

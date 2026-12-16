@@ -3410,12 +3410,27 @@ function QuickUpiPayPanel({
   const [payeeName, setPayeeName] = useState('Payee')
   const [amount, setAmount] = useState('1')
   const [bankValues, setBankValues] = useState<Record<string, string>>({})
+  const [linkValues, setLinkValues] = useState<Record<string, string>>({})
   const [pinDrafts, setPinDrafts] = useState<Record<string, string>>({})
 
   const app = QUICK_PAY_APPS.find((item) => item.key === appKey) ?? QUICK_PAY_APPS[0]
   const macro = macros.find((item) => item.id === app.macroId)
   const bankParam = macro?.params?.bank
   const options = bankParam?.options ?? []
+  const linkParam = macro?.params?.link
+  const linkOptions = linkParam?.options ?? []
+  const selectedLink =
+    linkOptions.find(
+      (option) =>
+        String(option.value) ===
+        String(
+          linkValues[appKey] ??
+            linkParam?.default ??
+            linkOptions[0]?.value ??
+            ''
+        )
+    ) ?? linkOptions[0]
+  const linkValue = String(selectedLink?.value ?? '')
   const selectedOption =
     options.find(
       (option) =>
@@ -3448,6 +3463,7 @@ function QuickUpiPayPanel({
       else if (key === 'payeeName') params[key] = payeeName.trim() || 'Payee'
       else if (key === 'amount') params[key] = amount.trim()
       else if (key === 'bank') params[key] = String(selectedOption.value)
+      else if (key === 'link') params[key] = linkValue
     }
     onRun(macro, params)
   }
@@ -3462,19 +3478,44 @@ function QuickUpiPayPanel({
             link, then enters the selected bank&apos;s saved PIN.
           </p>
         </div>
-        <div className="quick-pay-apps" role="tablist" aria-label="Payment app">
-          {QUICK_PAY_APPS.map((item) => (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={appKey === item.key}
-              key={item.key}
-              className={`quick-app ${appKey === item.key ? 'active' : ''}`}
-              onClick={() => setAppKey(item.key)}
-            >
-              {item.label}
-            </button>
-          ))}
+        <div className="quick-pay-controls">
+          <div className="quick-pay-apps" role="tablist" aria-label="Payment app">
+            {QUICK_PAY_APPS.map((item) => (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={appKey === item.key}
+                key={item.key}
+                className={`quick-app ${appKey === item.key ? 'active' : ''}`}
+                onClick={() => setAppKey(item.key)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          {linkOptions.length > 0 && (
+            <label className="quick-link-select">
+              <span>Link</span>
+              <select
+                value={linkValue}
+                onChange={(event) =>
+                  setLinkValues({
+                    ...linkValues,
+                    [appKey]: event.target.value
+                  })
+                }
+              >
+                {linkOptions.map((option) => (
+                  <option
+                    key={String(option.value)}
+                    value={String(option.value)}
+                  >
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
       </div>
 
@@ -3581,7 +3622,11 @@ function QuickUpiPayPanel({
                 ? 'Another macro is running on this device.'
                 : tracksSecrets && !pinReady
                   ? 'Save the selected bank PIN to enable quick pay.'
-                  : `Runs ${macro.name} · opens the Runs page with live view.`}
+                  : `Runs ${macro.name}${
+                      linkValue && linkValue !== 'upi://pay'
+                        ? ` · app link ${linkValue}`
+                        : ''
+                    } · opens the Runs page with live view.`}
           </p>
         </form>
       )}
