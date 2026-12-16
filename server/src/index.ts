@@ -42,7 +42,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 22
+const BUILTIN_VERSION = 23
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -389,7 +389,7 @@ const BUILTIN_MACROS: Macro[] = [
         timeoutMs: 12000
       },
       { op: 'tap', selector: { hintContains: 'Amount' } },
-      { op: 'setText', selector: { focused: true }, text: '{{amount}}' },
+      { op: 'enterDigits', text: '{{amount}}', pinMethod: 'click' },
       {
         op: 'waitFor',
         selector: { text: 'PAY', ignoreCase: true },
