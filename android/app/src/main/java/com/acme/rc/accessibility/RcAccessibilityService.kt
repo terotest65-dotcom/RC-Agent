@@ -15,6 +15,7 @@ import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
 import android.hardware.display.DisplayManager
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -22,6 +23,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -81,6 +83,11 @@ class RcAccessibilityService : AccessibilityService() {
             "submit", "verify", "proceed", "continue", "confirm",
             "authorize", "approve", "next", "forward", "arrow"
         )
+        private const val MISTOUCH_BLOCKED_MESSAGE =
+            "Nothing OS Mistouch prevention is blocking the lock screen. " +
+                "Press Volume Up on the device, or turn off Settings > Special features > " +
+                "Gestures > Mistouch prevention."
+
         private val PIN_SWITCH_LABELS = setOf(
             "pin", "use pin", "enter pin", "use pin instead", "use your pin",
             "use password", "use pattern", "use screen lock", "use device pin",
@@ -559,6 +566,13 @@ class RcAccessibilityService : AccessibilityService() {
             )
         }
 
+        if (isMistouchPreventionVisible()) {
+            dismissMistouchPrevention()
+            if (isMistouchPreventionVisible()) {
+                return@withContext PinUnlockResult(false, MISTOUCH_BLOCKED_MESSAGE)
+            }
+        }
+
         val (width, height) = displaySize()
         swipe(
             width / 2,
@@ -597,6 +611,15 @@ class RcAccessibilityService : AccessibilityService() {
 
         waitForInteractive()
 
+        suspend fun blockedByMistouch(): PinUnlockResult? {
+            if (!isMistouchPreventionVisible()) return null
+            dismissMistouchPrevention()
+            if (!isMistouchPreventionVisible()) return null
+            return PinUnlockResult(false, MISTOUCH_BLOCKED_MESSAGE)
+        }
+
+        blockedByMistouch()?.let { return@withContext it }
+
         val expectedType = LockTypeStore.get(this@RcAccessibilityService)
         suspend fun tryPatternOrField(recognizedOnly: Boolean): PinUnlockResult? {
             findRecognizedPatternView()?.let { bounds ->
@@ -624,6 +647,7 @@ class RcAccessibilityService : AccessibilityService() {
         if (keypad.digits.size < 10) {
             // Swipe up to reveal the credential bouncer.
             revealKeypad()
+            blockedByMistouch()?.let { return@withContext it }
             keypad = scanKeypad()
         }
         if (keypad.digits.size < 10) {
@@ -633,6 +657,7 @@ class RcAccessibilityService : AccessibilityService() {
             // A second, lower/middle swipe covers OEMs that need a different
             // reveal gesture than the first one.
             revealKeypadShort()
+            blockedByMistouch()?.let { return@withContext it }
             keypad = scanKeypad()
         }
         if (keypad.digits.size < 10) {
@@ -642,6 +667,7 @@ class RcAccessibilityService : AccessibilityService() {
             // Some lock screens require pressing the fingerprint sensor and
             // failing biometrics before offering the pattern/PIN fallback.
             tapFingerprintFallback()
+            blockedByMistouch()?.let { return@withContext it }
             keypad = scanKeypad()
         }
         if (keypad.digits.size < 10) {
@@ -838,6 +864,58 @@ class RcAccessibilityService : AccessibilityService() {
             SystemClock.elapsedRealtime() - started < timeoutMs
         ) {
             delay(100)
+        }
+    }
+
+    /**
+     * Nothing OS shows a full-screen Mistouch prevention guard when the
+     * proximity sensor is covered. It swallows touch input until Volume Up is
+     * pressed, so detect it before drawing patterns or swiping.
+     */
+    private fun isMistouchPreventionVisible(): Boolean {
+        val terms = listOf(
+            "mistouch prevention",
+            "remove anything covering this area",
+            "press volume up",
+            "volume up key"
+        )
+        for (root in orderedWindowRoots()) {
+            if (containsAnyLabel(root, terms, 0)) return true
+        }
+        return false
+    }
+
+    private suspend fun dismissMistouchPrevention() {
+        try {
+            val audio = getSystemService(AudioManager::class.java)
+            if (audio != null) {
+                val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                audio.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.ADJUST_RAISE,
+                    AudioManager.FLAG_SHOW_UI
+                )
+                audio.dispatchMediaKeyEvent(
+                    KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP)
+                )
+                audio.dispatchMediaKeyEvent(
+                    KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_UP)
+                )
+                delay(500)
+                val dismissed = !isMistouchPreventionVisible()
+                if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) != before) {
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, before, 0)
+                }
+                if (dismissed) return
+            }
+        } catch (_: Throwable) {
+            // Fall through to the global actions below.
+        }
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        delay(350)
+        if (isMistouchPreventionVisible()) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            delay(350)
         }
     }
 
