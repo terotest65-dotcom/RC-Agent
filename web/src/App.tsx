@@ -1390,6 +1390,15 @@ export default function App() {
                       </div>
                     </div>
 
+                    <QuickUpiPayPanel
+                      macros={macros}
+                      secrets={secrets}
+                      disabled={runDisabled}
+                      online={selected.online}
+                      onRun={runMacro}
+                      onSaveSecret={saveNamedSecret}
+                    />
+
                     <div className="macro-layout">
                       <div className="macro-list">
                         {macros.map((macro) => (
@@ -3302,6 +3311,284 @@ function stepConditionMet(
   return true
 }
 
+function BankPinBox({
+  secretRef,
+  knownSecrets,
+  fieldLabel,
+  optionLabel,
+  draft,
+  onDraft,
+  onSave
+}: {
+  secretRef: string
+  knownSecrets: Set<string>
+  fieldLabel: string
+  optionLabel: string
+  draft: string
+  onDraft: (value: string) => void
+  onSave: () => void
+}) {
+  const ready = !!secretRef && knownSecrets.has(secretRef)
+  return (
+    <div className={`bank-pin ${ready ? 'pin-ready' : 'pin-missing'}`}>
+      {ready ? (
+        <span className="pin-status">
+          <span className="pin-dot" aria-hidden="true" />
+          PIN ready
+          <code className="pin-ref">{secretRef}</code>
+        </span>
+      ) : secretRef ? (
+        <>
+          <span className="pin-status">
+            <span className="pin-dot" aria-hidden="true" />
+            No PIN saved for this bank
+          </span>
+          <div className="pin-save-row">
+            <input
+              type="password"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="Enter UPI PIN"
+              aria-label={`${fieldLabel} PIN for ${optionLabel}`}
+              value={draft}
+              onChange={(event) => onDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && draft.trim()) {
+                  event.preventDefault()
+                  onSave()
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-primary btn-small"
+              disabled={!draft.trim()}
+              onClick={onSave}
+            >
+              Save PIN
+            </button>
+          </div>
+          <span className="pin-ref">
+            Stored as <code>{secretRef}</code>
+          </span>
+        </>
+      ) : (
+        <span className="pin-status">
+          <span className="pin-dot" aria-hidden="true" />
+          No PIN reference is configured for this option
+        </span>
+      )}
+    </div>
+  )
+}
+
+const QUICK_PAY_APPS = [
+  { key: 'phonepe', label: 'PhonePe', macroId: 'builtin-phonepe-quickpay' },
+  { key: 'gpay', label: 'Google Pay', macroId: 'builtin-gpay-quickpay' },
+  { key: 'paytm', label: 'Paytm', macroId: 'builtin-paytm-quickpay' }
+] as const
+
+type QuickPayAppKey = (typeof QUICK_PAY_APPS)[number]['key']
+
+function QuickUpiPayPanel({
+  macros,
+  secrets,
+  disabled,
+  online,
+  onRun,
+  onSaveSecret
+}: {
+  macros: Macro[]
+  secrets: SecretInfo[]
+  disabled: boolean
+  online: boolean
+  onRun: (macro: Macro, params: Record<string, string>) => void
+  onSaveSecret: (name: string, value: string) => boolean
+}) {
+  const [appKey, setAppKey] = useState<QuickPayAppKey>('phonepe')
+  const [upiId, setUpiId] = useState('')
+  const [payeeName, setPayeeName] = useState('Payee')
+  const [amount, setAmount] = useState('1')
+  const [bankValues, setBankValues] = useState<Record<string, string>>({})
+  const [pinDrafts, setPinDrafts] = useState<Record<string, string>>({})
+
+  const app = QUICK_PAY_APPS.find((item) => item.key === appKey) ?? QUICK_PAY_APPS[0]
+  const macro = macros.find((item) => item.id === app.macroId)
+  const bankParam = macro?.params?.bank
+  const options = bankParam?.options ?? []
+  const selectedOption =
+    options.find(
+      (option) =>
+        String(option.value) ===
+        String(bankValues[appKey] ?? bankParam?.default ?? options[0]?.value ?? '')
+    ) ?? options[0]
+  const secretRef = selectedOption?.secretRef?.trim() ?? ''
+  const tracksSecrets = options.some((option) => !!option.secretRef)
+  const knownSecrets = new Set(
+    secrets.flatMap((secret) => [secret.name, secret.id])
+  )
+  const pinReady = !!secretRef && knownSecrets.has(secretRef)
+  const draft = secretRef ? pinDrafts[secretRef] ?? '' : ''
+  const amountValue = Number(amount)
+  const canPay =
+    !!macro &&
+    !!selectedOption &&
+    !!upiId.trim() &&
+    !!amount.trim() &&
+    Number.isFinite(amountValue) &&
+    amountValue > 0 &&
+    (!tracksSecrets || pinReady) &&
+    !disabled
+
+  const submit = () => {
+    if (!macro || !selectedOption || !canPay) return
+    const params: Record<string, string> = {}
+    for (const key of Object.keys(macro.params ?? {})) {
+      if (key === 'upiId') params[key] = upiId.trim()
+      else if (key === 'payeeName') params[key] = payeeName.trim() || 'Payee'
+      else if (key === 'amount') params[key] = amount.trim()
+      else if (key === 'bank') params[key] = String(selectedOption.value)
+    }
+    onRun(macro, params)
+  }
+
+  return (
+    <section className="quick-pay">
+      <div className="quick-pay-head">
+        <div>
+          <h3>Quick UPI pay</h3>
+          <p>
+            Opens the payment app with payee and amount prefilled using a UPI
+            link, then enters the selected bank&apos;s saved PIN.
+          </p>
+        </div>
+        <div className="quick-pay-apps" role="tablist" aria-label="Payment app">
+          {QUICK_PAY_APPS.map((item) => (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={appKey === item.key}
+              key={item.key}
+              className={`quick-app ${appKey === item.key ? 'active' : ''}`}
+              onClick={() => setAppKey(item.key)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {!macro ? (
+        <p className="hint quick-pay-missing">
+          Quick-pay macro for {app.label} is not loaded. Restart the relay to
+          seed the built-in deep-link macros.
+        </p>
+      ) : (
+        <form
+          className="quick-pay-form"
+          onSubmit={(event) => {
+            event.preventDefault()
+            submit()
+          }}
+        >
+          <div className="quick-pay-grid">
+            <label className="quick-field quick-field-wide">
+              <span>UPI ID</span>
+              <input
+                value={upiId}
+                onChange={(event) => setUpiId(event.target.value)}
+                placeholder="name@bank"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </label>
+            <label className="quick-field">
+              <span>Payee name</span>
+              <input
+                value={payeeName}
+                onChange={(event) => setPayeeName(event.target.value)}
+                placeholder="Payee"
+              />
+            </label>
+            <label className="quick-field quick-field-amount">
+              <span>Amount (₹)</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="1"
+                step="0.01"
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="quick-pay-bottom">
+            <label className="quick-field quick-bank-field">
+              <span>Bank account</span>
+              <select
+                value={String(selectedOption?.value ?? '')}
+                onChange={(event) =>
+                  setBankValues({
+                    ...bankValues,
+                    [appKey]: event.target.value
+                  })
+                }
+              >
+                {options.map((option) => (
+                  <option key={String(option.value)} value={String(option.value)}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {tracksSecrets && selectedOption && (
+              <div className="quick-field quick-pin-field">
+                <span>Bank PIN</span>
+                <BankPinBox
+                  secretRef={secretRef}
+                  knownSecrets={knownSecrets}
+                  fieldLabel="Bank account"
+                  optionLabel={selectedOption.label}
+                  draft={draft}
+                  onDraft={(value) => {
+                    if (!secretRef) return
+                    setPinDrafts({ ...pinDrafts, [secretRef]: value })
+                  }}
+                  onSave={() => {
+                    if (secretRef && onSaveSecret(secretRef, draft.trim())) {
+                      setPinDrafts({ ...pinDrafts, [secretRef]: '' })
+                    }
+                  }}
+                />
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="btn btn-primary quick-pay-submit"
+              disabled={!canPay}
+            >
+              Pay now
+            </button>
+          </div>
+
+          <p className="quick-pay-note">
+            {!online
+              ? 'The selected device is offline.'
+              : disabled
+                ? 'Another macro is running on this device.'
+                : tracksSecrets && !pinReady
+                  ? 'Save the selected bank PIN to enable quick pay.'
+                  : `Runs ${macro.name} · opens the Runs page with live view.`}
+          </p>
+        </form>
+      )}
+    </section>
+  )
+}
+
 function MacroRow({
   macro,
   secrets,
@@ -3415,73 +3702,22 @@ function MacroRow({
                       <span className="param-help">{selected.description}</span>
                     )}
                     {tracksSecrets && (
-                      <div
-                        className={`bank-pin ${
-                          pinReady ? 'pin-ready' : 'pin-missing'
-                        }`}
-                      >
-                        {pinReady ? (
-                          <span className="pin-status">
-                            <span className="pin-dot" aria-hidden="true" />
-                            PIN ready
-                            <code className="pin-ref">{secretRef}</code>
-                          </span>
-                        ) : secretRef ? (
-                          <>
-                            <span className="pin-status">
-                              <span className="pin-dot" aria-hidden="true" />
-                              No PIN saved for this bank
-                            </span>
-                            <div className="pin-save-row">
-                              <input
-                                type="password"
-                                inputMode="numeric"
-                                autoComplete="off"
-                                placeholder="Enter UPI PIN"
-                                aria-label={`${label} PIN for ${selected.label}`}
-                                value={draft}
-                                onChange={(event) =>
-                                  setPinDrafts({
-                                    ...pinDrafts,
-                                    [secretRef]: event.target.value
-                                  })
-                                }
-                                onKeyDown={(event) => {
-                                  if (
-                                    event.key === 'Enter' &&
-                                    draft.trim() &&
-                                    onSaveSecret(secretRef, draft.trim())
-                                  ) {
-                                    setPinDrafts({ ...pinDrafts, [secretRef]: '' })
-                                  }
-                                }}
-                              />
-                              <button
-                                className="btn btn-primary btn-small"
-                                disabled={!draft.trim()}
-                                onClick={() => {
-                                  if (onSaveSecret(secretRef, draft.trim())) {
-                                    setPinDrafts({
-                                      ...pinDrafts,
-                                      [secretRef]: ''
-                                    })
-                                  }
-                                }}
-                              >
-                                Save PIN
-                              </button>
-                            </div>
-                            <span className="pin-ref">
-                              Stored as <code>{secretRef}</code>
-                            </span>
-                          </>
-                        ) : (
-                          <span className="pin-status">
-                            <span className="pin-dot" aria-hidden="true" />
-                            No PIN reference is configured for this option
-                          </span>
-                        )}
-                      </div>
+                      <BankPinBox
+                        secretRef={secretRef}
+                        knownSecrets={knownSecrets}
+                        fieldLabel={label}
+                        optionLabel={selected.label}
+                        draft={draft}
+                        onDraft={(next) => {
+                          if (!secretRef) return
+                          setPinDrafts({ ...pinDrafts, [secretRef]: next })
+                        }}
+                        onSave={() => {
+                          if (secretRef && onSaveSecret(secretRef, draft.trim())) {
+                            setPinDrafts({ ...pinDrafts, [secretRef]: '' })
+                          }
+                        }}
+                      />
                     )}
                   </div>
                 )

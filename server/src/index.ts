@@ -148,6 +148,54 @@ function upiBankParam(secretPrefix: string): MacroParam {
   }
 }
 
+function quickPayParams(secretPrefix: string) {
+  return {
+    upiId: {
+      type: 'string' as const,
+      label: 'UPI ID',
+      placeholder: 'name@bank',
+      required: true
+    },
+    payeeName: {
+      type: 'string' as const,
+      label: 'Payee name',
+      placeholder: 'Payee',
+      required: false,
+      default: 'Payee'
+    },
+    amount: {
+      type: 'number' as const,
+      label: 'Amount (₹)',
+      required: true,
+      default: 1
+    },
+    bank: upiBankParam(secretPrefix)
+  }
+}
+
+function upiOpenStep(appPackage: string): MacroStep {
+  return {
+    op: 'openUri',
+    package: appPackage,
+    uri: 'upi://pay',
+    query: {
+      pa: '{{upiId}}',
+      pn: '{{payeeName}}',
+      am: '{{amount}}',
+      cu: 'INR'
+    }
+  }
+}
+
+const PAYMENT_SUCCESS_SELECTORS = [
+  { contains: 'success', ignoreCase: true },
+  { contains: 'paid', ignoreCase: true },
+  { contains: 'completed', ignoreCase: true },
+  { contains: 'transaction', ignoreCase: true },
+  { contains: 'sent', ignoreCase: true },
+  { contains: 'done', ignoreCase: true }
+]
+
 const BUILTIN_MACROS: Macro[] = [
   {
     id: 'sample-settings-network',
@@ -770,6 +818,169 @@ const BUILTIN_MACROS: Macro[] = [
           { contains: 'sent', ignoreCase: true },
           { contains: 'done', ignoreCase: true }
         ],
+        timeoutMs: 60000
+      },
+      { op: 'screenshot', label: 'payment' }
+    ]
+  },
+  {
+    id: 'builtin-phonepe-quickpay',
+    name: 'PhonePe — quick pay via UPI link',
+    appPackage: 'com.phonepe.app',
+    maxAmount: 100,
+    params: quickPayParams('phonepe'),
+    steps: [
+      { op: 'deviceUnlock' },
+      upiOpenStep('com.phonepe.app'),
+      { op: 'waitForIdle' },
+      { op: 'appUnlock', package: 'com.phonepe.app' },
+      { op: 'tapIfExists', selector: { contains: 'Skip', ignoreCase: true } },
+      { op: 'tapIfExists', selector: { contains: 'Later', ignoreCase: true } },
+      { op: 'tapIfExists', selector: { contains: 'Not now', ignoreCase: true } },
+      { op: 'tapIfExists', selector: { text: 'Allow', ignoreCase: true } },
+      {
+        op: 'tapIfExists',
+        selector: { contains: 'While using the app', ignoreCase: true }
+      },
+      { op: 'tapIfExists', selector: { text: 'Got it', ignoreCase: true } },
+      { op: 'tapIfExists', selector: { text: 'No thanks', ignoreCase: true } },
+      {
+        op: 'waitForFirst',
+        selectors: [
+          { text: 'PAY', ignoreCase: true },
+          { desc: 'PAY', ignoreCase: true },
+          { contains: 'Pay ₹', ignoreCase: true },
+          { contains: 'UPI PIN', ignoreCase: true },
+          { contains: 'Enter UPI PIN', ignoreCase: true }
+        ],
+        timeoutMs: 20000
+      },
+      {
+        op: 'tapRelative',
+        selector: { text: 'PAY', ignoreCase: true },
+        relativeX: -0.22,
+        relativeY: 0,
+        when: { param: 'bank', notEquals: '1' }
+      },
+      {
+        op: 'waitFor',
+        selector: { contains: 'Transfer from' },
+        timeoutMs: 8000,
+        when: { param: 'bank', notEquals: '1' }
+      },
+      {
+        op: 'tap',
+        selector: { contains: ' - ', index: '{{bank}}' },
+        when: { param: 'bank', notEquals: '1' }
+      },
+      {
+        op: 'tap',
+        selector: { contains: 'CONTINUE', ignoreCase: true },
+        when: { param: 'bank', notEquals: '1' }
+      },
+      {
+        op: 'waitFor',
+        selector: { text: 'PAY', ignoreCase: true },
+        timeoutMs: 8000,
+        when: { param: 'bank', notEquals: '1' }
+      },
+      { op: 'tapIfExists', selector: { text: 'PAY', ignoreCase: true } },
+      {
+        op: 'enterPin',
+        secretRef: '{{bank.secretRef}}',
+        submit: true,
+        pinMethod: 'click',
+        requireActivity: 'GetCredential'
+      },
+      {
+        op: 'waitForFirst',
+        selectors: PAYMENT_SUCCESS_SELECTORS,
+        timeoutMs: 60000
+      },
+      { op: 'screenshot', label: 'payment' }
+    ]
+  },
+  {
+    id: 'builtin-gpay-quickpay',
+    name: 'GPay — quick pay via UPI link',
+    appPackage: 'com.google.android.apps.nbu.paisa.user',
+    maxAmount: 100,
+    params: quickPayParams('gpay'),
+    steps: [
+      { op: 'deviceUnlock' },
+      upiOpenStep('com.google.android.apps.nbu.paisa.user'),
+      { op: 'waitForIdle' },
+      { op: 'appUnlock', package: 'com.google.android.apps.nbu.paisa.user' },
+      { op: 'tapIfExists', selector: { contains: 'Skip', ignoreCase: true } },
+      {
+        op: 'waitForFirst',
+        selectors: [
+          { text: 'Pay', ignoreCase: true },
+          { contains: 'Pay ₹', ignoreCase: true },
+          { desc: 'Pay', ignoreCase: true },
+          { descContains: 'Pay', ignoreCase: true },
+          { contains: 'UPI PIN', ignoreCase: true },
+          { contains: 'Enter UPI PIN', ignoreCase: true }
+        ],
+        timeoutMs: 20000
+      },
+      { op: 'tapIfExists', selector: { contains: 'Proceed', ignoreCase: true } },
+      { op: 'tapIfExists', selector: { contains: 'Next', ignoreCase: true } },
+      { op: 'tapIfExists', selector: { desc: 'Pay', ignoreCase: true } },
+      { op: 'tapIfExists', selector: { text: 'Pay', ignoreCase: true } },
+      {
+        op: 'enterPin',
+        secretRef: '{{bank.secretRef}}',
+        submit: true,
+        requireActivity: 'GetCredential'
+      },
+      {
+        op: 'waitForFirst',
+        selectors: PAYMENT_SUCCESS_SELECTORS,
+        timeoutMs: 60000
+      },
+      { op: 'screenshot', label: 'payment' }
+    ]
+  },
+  {
+    id: 'builtin-paytm-quickpay',
+    name: 'Paytm — quick pay via UPI link',
+    appPackage: 'net.one97.paytm',
+    maxAmount: 100,
+    params: quickPayParams('paytm'),
+    steps: [
+      { op: 'deviceUnlock' },
+      upiOpenStep('net.one97.paytm'),
+      { op: 'waitForIdle' },
+      { op: 'appUnlock', package: 'net.one97.paytm' },
+      { op: 'tapIfExists', selector: { contains: 'Skip', ignoreCase: true } },
+      {
+        op: 'waitForFirst',
+        selectors: [
+          { contains: 'Pay Securely', ignoreCase: true },
+          { text: 'Pay', ignoreCase: true },
+          { contains: 'Pay ₹', ignoreCase: true },
+          { contains: 'UPI PIN', ignoreCase: true },
+          { contains: 'Enter UPI PIN', ignoreCase: true }
+        ],
+        timeoutMs: 20000
+      },
+      {
+        op: 'tapIfExists',
+        selector: { contains: 'Bank -', ignoreCase: true, index: '{{bank}}' },
+        when: { param: 'bank', notEquals: '1' }
+      },
+      { op: 'tapIfExists', selector: { contains: 'Pay Securely' } },
+      { op: 'tapIfExists', selector: { text: 'Pay', ignoreCase: true } },
+      {
+        op: 'enterPin',
+        secretRef: '{{bank.secretRef}}',
+        submit: true,
+        requireActivity: 'GetCredential'
+      },
+      {
+        op: 'waitForFirst',
+        selectors: PAYMENT_SUCCESS_SELECTORS,
         timeoutMs: 60000
       },
       { op: 'screenshot', label: 'payment' }

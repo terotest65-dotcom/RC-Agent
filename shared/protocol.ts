@@ -236,6 +236,7 @@ export interface Selector {
 export type MacroOp =
   | 'deviceUnlock'
   | 'launch'
+  | 'openUri'
   | 'appUnlock'
   | 'waitFor'
   | 'waitForFirst'
@@ -258,6 +259,10 @@ export type MacroOp =
 export interface MacroStep {
   op: MacroOp
   package?: string
+  /** Base URI for `openUri`, e.g. `upi://pay`. */
+  uri?: string
+  /** Query parameters for `openUri`; values may use `{{param}}`. */
+  query?: Record<string, string>
   selector?: Selector
   selectors?: Selector[]
   text?: string

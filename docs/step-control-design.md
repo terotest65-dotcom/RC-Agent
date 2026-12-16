@@ -441,6 +441,7 @@ class OtpNotificationListener : NotificationListenerService() {
 |---|---|
 | `deviceUnlock` | Wake and unlock the phone if locked; no-op when already unlocked |
 | `launch` | Start an app or open a deep link/URI |
+| `openUri` | Open a parameterized URI in a target app, e.g. `upi://pay` with `pa`, `pn`, `am`, `cu` |
 | `appUnlock` | Run the app-lock flow for a package; no-op when already unlocked |
 | `waitFor` | Poll until a selector appears |
 | `waitForFirst` | Poll until any selector in a list appears |
@@ -500,6 +501,22 @@ option's PIN is saved, with an inline field to save a missing one. Use
 Conditional steps whose `when` is false do not require their secret, so each
 bank only needs the PIN it uses. Rename the option labels in the macro JSON to
 the actual account names shown in the app.
+
+**UPI quick-pay links.** `openUri` opens a validated `upi://pay` intent in the
+target app with URL-encoded parameters. The agent defaults `cu=INR`, payment
+reference (`tr`), and fallback payee name, and validates the VPA and amount:
+
+```json
+{ "op": "openUri", "package": "com.phonepe.app", "uri": "upi://pay",
+  "query": {
+    "pa": "{{upiId}}", "pn": "{{payeeName}}", "am": "{{amount}}", "cu": "INR"
+  } }
+```
+
+The built-in PhonePe, GPay, and Paytm quick-pay macros use this step and then
+continue with the bank's stored PIN. The panel's **Quick UPI pay** card runs
+them from one small form; the original navigation-based payment macros remain
+as fallback.
 
 `tapFirst` can also take a `fallbackSelector` with `fallbackRelativeX` and `fallbackRelativeY`. If none of the listed selectors appear, it taps a point offset from the fallback node's centre by fractions of the screen size — useful when a visible tile is not exposed to accessibility.
 

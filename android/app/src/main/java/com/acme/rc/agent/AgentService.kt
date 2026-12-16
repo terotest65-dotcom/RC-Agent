@@ -73,6 +73,7 @@ import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.min
@@ -88,6 +89,10 @@ class AgentService : Service() {
         private const val NOTIFICATION_ID = 41
         private const val LIVE_FRAME_INTERVAL_MS = 1_000L
         private const val MASK_CHARS = "•●○◦∙·⋅▪▫■□◆◇‣⁃⦁⦿⊙◉*"
+        private val UPI_ID_PATTERN = Regex("^[A-Za-z0-9._-]{2,256}@[A-Za-z0-9.-]{2,64}$")
+        private val UPI_AMOUNT_PATTERN = Regex("^\\d+(?:\\.\\d{1,2})?$")
+        private val UPI_QUERY_KEYS =
+            setOf("pa", "pn", "am", "cu", "tn", "tr", "mc", "tid", "url", "mam")
 
         @Volatile
         var instance: AgentService? = null
@@ -1012,6 +1017,8 @@ class AgentService : Service() {
     private data class Step(
         val op: String,
         val pkg: String?,
+        val uri: String?,
+        val query: Map<String, String>?,
         val selector: Selector?,
         val selectors: List<Selector>?,
         val text: String?,
@@ -1179,6 +1186,51 @@ class AgentService : Service() {
                 delay(1500)
                 service.awaitPackage(pkg, 5000)
                 delay(800)
+            }
+            "openUri" -> {
+                val rawUri = step.uri
+                    ?: return StepResult("failed", "openUri requires uri")
+                val query = linkedMapOf<String, String>()
+                for ((key, value) in step.query.orEmpty()) {
+                    if (key !in UPI_QUERY_KEYS) {
+                        return StepResult("failed", "unsupported UPI parameter: $key")
+                    }
+                    if (value.isNotBlank()) query[key] = value.trim()
+                }
+                val pa = query["pa"].orEmpty()
+                if (!UPI_ID_PATTERN.matches(pa)) {
+                    return StepResult("failed", "openUri requires a valid UPI ID")
+                }
+                val amount = query["am"]
+                if (amount != null) {
+                    val numeric = amount.toDoubleOrNull()
+                    if (!UPI_AMOUNT_PATTERN.matches(amount) || numeric == null || numeric <= 0) {
+                        return StepResult(
+                            "failed",
+                            "openUri amount must be a positive number with up to 2 decimals"
+                        )
+                    }
+                    query["am"] = String.format(Locale.US, "%.2f", numeric)
+                }
+                query["pn"] = query["pn"].orEmpty().ifBlank { "Payee" }
+                query["cu"] = (query["cu"] ?: "INR").uppercase(Locale.US)
+                if (query["cu"] != "INR") {
+                    return StepResult("failed", "openUri only supports cu=INR")
+                }
+                query["tn"]?.let { query["tn"] = it.take(50) }
+                if (query["tr"].isNullOrBlank()) {
+                    query["tr"] = "RC" + System.currentTimeMillis()
+                }
+                val pkg = step.pkg
+                if (!service.openUri(rawUri, pkg, query)) {
+                    return StepResult("failed", "openUri failed${pkg?.let { " for $it" } ?: ""}")
+                }
+                delay(1500)
+                if (pkg != null) {
+                    service.awaitPackage(pkg, 5000)
+                    delay(800)
+                }
+                stepDetail = "Opened UPI link for ${query["pa"]}"
             }
             "appUnlock" -> {
                 val pkg = step.pkg
@@ -1440,6 +1492,16 @@ class AgentService : Service() {
         return Step(
             op = obj.optString("op"),
             pkg = resolve(obj.optString("package").takeIf { it.isNotBlank() }, params),
+            uri = resolve(obj.optString("uri").takeIf { it.isNotBlank() }, params),
+            query = obj.optJSONObject("query")?.let { query ->
+                val values = linkedMapOf<String, String>()
+                val queryKeys = query.keys()
+                while (queryKeys.hasNext()) {
+                    val key = queryKeys.next()
+                    values[key] = resolve(query.optString(key), params) ?: ""
+                }
+                values
+            },
             selector = parseSelector(obj.optJSONObject("selector"), params),
             selectors = obj.optJSONArray("selectors")?.let { array ->
                 (0 until array.length())

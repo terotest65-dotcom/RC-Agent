@@ -16,6 +16,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.hardware.display.DisplayManager
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -350,6 +351,42 @@ class RcAccessibilityService : AccessibilityService() {
             startActivity(intent)
             true
         } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Open an External URI (for example a UPI intent) directly in a target app.
+     * Values are appended with Uri.Builder so every parameter is encoded.
+     */
+    fun openUri(uri: String, packageName: String?, query: Map<String, String>): Boolean {
+        val parsed = try {
+            Uri.parse(uri)
+        } catch (_: Throwable) {
+            return false
+        }
+        if (!"upi".equals(parsed.scheme, ignoreCase = true) ||
+            !"pay".equals(parsed.authority, ignoreCase = true)
+        ) {
+            return false
+        }
+        val builder = Uri.Builder()
+            .scheme("upi")
+            .authority("pay")
+        for ((key, value) in query) {
+            if (key.isNotBlank() && value.isNotBlank()) {
+                builder.appendQueryParameter(key, value)
+            }
+        }
+        val intent = Intent(Intent.ACTION_VIEW, builder.build()).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (!packageName.isNullOrBlank()) setPackage(packageName)
+        }
+        return try {
+            startActivity(intent)
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "openUri failed", t)
             false
         }
     }

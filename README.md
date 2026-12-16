@@ -115,7 +115,11 @@ right-side activity drawer:
   band for the latest debit/credit/balance SMS, direct SMS sending, and
   carrier-USSD call forwarding (all calls, no answer, busy, unreachable, or a
   raw code). Requires the phone/SMS permissions on the agent.
-- **Macros** — JSON macro editor, parameters, save/delete, run. App-level PIN
+- **Macros** — JSON macro editor, parameters, save/delete, run. A **Quick UPI
+  pay** panel selects PhonePe, Google Pay, or Paytm and opens the app directly
+  with payee and amount prefilled through `upi://pay` (`openUri` step), then
+  enters the selected bank's saved PIN. The existing navigation-based payment
+  macros remain available. App-level PIN
   screens use an `enterPin` step with a `secretRef`; it taps a labeled keypad
   or fills a text field without exposing the PIN in the run report. Use
   `submit: false` for UPI screens that advance after the last digit, and
