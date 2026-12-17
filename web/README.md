@@ -88,9 +88,10 @@ There is no approval step or separate operator login.
   takes UPI ID, payee name, amount, bank account, and a per-app link choice
   (app-specific scheme such as `phonepe://pay` / `tez://upi/pay` /
   `paytmmp://pay`, or generic `upi://pay` fallback) with per-bank PIN selection. The JSON editor, save/delete,
-  per-macro parameter forms, and Run remain below. Select parameters render as a
-  dropdown with per-option PIN status; missing bank PINs can be saved inline
-  and are referenced from steps as `{{bank.secretRef}}`.
+  per-macro parameter forms, and Run remain below. Built-in UPI macros default
+  to shared secrets `upi-pin`, `upi-pin-2`, and `upi-pin-3`; select parameters
+  render as a dropdown with a **PIN secret** selector, inline save for missing
+  PINs, and `{{bank.secretRef}}` step references.
 - **Recorder** tab: start/stop; live feed of text, taps, scrolls, and window
   changes; a **Text only** toggle to hide everything except typed text; a
   **Typed text** list with every field's final value and **Copy all**; masked

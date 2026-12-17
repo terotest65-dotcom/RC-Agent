@@ -823,6 +823,28 @@ export default function App() {
     return true
   }
 
+  const updateMacroPinRef = (
+    macro: Macro,
+    paramKey: string,
+    optionValue: string,
+    secretRef: string
+  ) => {
+    const param = macro.params?.[paramKey]
+    if (!param?.options) return
+    const params: Record<string, MacroParam> = {
+      ...(macro.params ?? {}),
+      [paramKey]: {
+        ...param,
+        options: param.options.map((option) =>
+          String(option.value) === String(optionValue)
+            ? { ...option, secretRef }
+            : option
+        )
+      }
+    }
+    sendRaw({ t: 'macroSave', macro: { ...macro, params } })
+  }
+
   const deleteSecret = (id: string) => {
     sendRaw({ t: 'secretDelete', secretId: id })
   }
@@ -1430,6 +1452,7 @@ export default function App() {
                       online={selected.online}
                       onRun={runMacro}
                       onSaveSecret={saveNamedSecret}
+                      onUpdatePin={updateMacroPinRef}
                     />
 
                     <div className="macro-layout">
@@ -1444,6 +1467,14 @@ export default function App() {
                             onEdit={editMacro}
                             onDelete={deleteMacro}
                             onSaveSecret={saveNamedSecret}
+                            onSelectPin={(paramKey, optionValue, secretRef) =>
+                              updateMacroPinRef(
+                                macro,
+                                paramKey,
+                                optionValue,
+                                secretRef
+                              )
+                            }
                           />
                         ))}
                         {macros.length === 0 && (
@@ -3357,9 +3388,28 @@ function stepConditionMet(
   return true
 }
 
+const COMMON_PIN_REFS = ['upi-pin', 'upi-pin-2', 'upi-pin-3']
+
+function pinSecretChoices(secrets: SecretInfo[], current?: string) {
+  const names = new Set<string>(COMMON_PIN_REFS)
+  for (const secret of secrets) names.add(secret.name)
+  if (current) names.add(current)
+  const order = new Map(COMMON_PIN_REFS.map((ref, index) => [ref, index]))
+  return [...names].sort((left, right) => {
+    const leftOrder = order.get(left)
+    const rightOrder = order.get(right)
+    if (leftOrder != null && rightOrder != null) return leftOrder - rightOrder
+    if (leftOrder != null) return -1
+    if (rightOrder != null) return 1
+    return left.localeCompare(right)
+  })
+}
+
 function BankPinBox({
   secretRef,
   knownSecrets,
+  secretChoices,
+  onSelectSecret,
   fieldLabel,
   optionLabel,
   draft,
@@ -3368,6 +3418,8 @@ function BankPinBox({
 }: {
   secretRef: string
   knownSecrets: Set<string>
+  secretChoices: string[]
+  onSelectSecret?: (secretRef: string) => void
   fieldLabel: string
   optionLabel: string
   draft: string
@@ -3377,6 +3429,24 @@ function BankPinBox({
   const ready = !!secretRef && knownSecrets.has(secretRef)
   return (
     <div className={`bank-pin ${ready ? 'pin-ready' : 'pin-missing'}`}>
+      {onSelectSecret && (
+        <label className="pin-picker">
+          <span>PIN secret</span>
+          <select
+            value={secretRef}
+            aria-label={`${fieldLabel} PIN secret for ${optionLabel}`}
+            onChange={(event) => onSelectSecret(event.target.value)}
+          >
+            {!secretRef && <option value="">Select a PIN…</option>}
+            {secretChoices.map((ref) => (
+              <option key={ref} value={ref}>
+                {ref}
+                {knownSecrets.has(ref) ? '' : ' · not saved'}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {ready ? (
         <span className="pin-status">
           <span className="pin-dot" aria-hidden="true" />
@@ -3442,7 +3512,8 @@ function QuickUpiPayPanel({
   disabled,
   online,
   onRun,
-  onSaveSecret
+  onSaveSecret,
+  onUpdatePin
 }: {
   macros: Macro[]
   secrets: SecretInfo[]
@@ -3450,6 +3521,12 @@ function QuickUpiPayPanel({
   online: boolean
   onRun: (macro: Macro, params: Record<string, string>) => void
   onSaveSecret: (name: string, value: string) => boolean
+  onUpdatePin: (
+    macro: Macro,
+    paramKey: string,
+    optionValue: string,
+    secretRef: string
+  ) => void
 }) {
   const [appKey, setAppKey] = useState<QuickPayAppKey>('phonepe')
   const [upiId, setUpiId] = useState('')
@@ -3488,6 +3565,7 @@ function QuickUpiPayPanel({
   const knownSecrets = new Set(
     secrets.flatMap((secret) => [secret.name, secret.id])
   )
+  const secretChoices = pinSecretChoices(secrets, secretRef)
   const pinReady = !!secretRef && knownSecrets.has(secretRef)
   const draft = secretRef ? pinDrafts[secretRef] ?? '' : ''
   const amountValue = Number(amount)
@@ -3516,68 +3594,71 @@ function QuickUpiPayPanel({
 
   return (
     <section className="quick-pay">
-      <div className="quick-pay-head">
-        <div>
-          <h3>Quick UPI pay</h3>
-          <p>
-            Opens the payment app with payee and amount prefilled using a UPI
-            link, then enters the selected bank&apos;s saved PIN.
-          </p>
-        </div>
-        <div className="quick-pay-controls">
-          <div className="quick-pay-apps" role="tablist" aria-label="Payment app">
-            {QUICK_PAY_APPS.map((item) => (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={appKey === item.key}
-                key={item.key}
-                className={`quick-app ${appKey === item.key ? 'active' : ''}`}
-                onClick={() => setAppKey(item.key)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-          {linkOptions.length > 0 && (
-            <label className="quick-link-select">
-              <span>Link</span>
-              <select
-                value={linkValue}
-                onChange={(event) =>
-                  setLinkValues({
-                    ...linkValues,
-                    [appKey]: event.target.value
-                  })
-                }
-              >
-                {linkOptions.map((option) => (
-                  <option
-                    key={String(option.value)}
-                    value={String(option.value)}
-                  >
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-      </div>
+      <details className="quick-pay-details">
+        <summary className="quick-pay-summary">
+          <span className="quick-pay-summary-copy">
+            <strong>Quick UPI pay</strong>
+            <span>
+              Opens the payment app with payee and amount prefilled using a UPI
+              link, then enters the selected bank&apos;s saved PIN.
+            </span>
+          </span>
+        </summary>
 
-      {!macro ? (
-        <p className="hint quick-pay-missing">
-          Quick-pay macro for {app.label} is not loaded. Restart the relay to
-          seed the built-in deep-link macros.
-        </p>
-      ) : (
-        <form
-          className="quick-pay-form"
-          onSubmit={(event) => {
-            event.preventDefault()
-            submit()
-          }}
-        >
+        <div className="quick-pay-body">
+          <div className="quick-pay-controls">
+            <div className="quick-pay-apps" role="tablist" aria-label="Payment app">
+              {QUICK_PAY_APPS.map((item) => (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={appKey === item.key}
+                  key={item.key}
+                  className={`quick-app ${appKey === item.key ? 'active' : ''}`}
+                  onClick={() => setAppKey(item.key)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            {linkOptions.length > 0 && (
+              <label className="quick-link-select">
+                <span>Link</span>
+                <select
+                  value={linkValue}
+                  onChange={(event) =>
+                    setLinkValues({
+                      ...linkValues,
+                      [appKey]: event.target.value
+                    })
+                  }
+                >
+                  {linkOptions.map((option) => (
+                    <option
+                      key={String(option.value)}
+                      value={String(option.value)}
+                    >
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+
+          {!macro ? (
+            <p className="hint quick-pay-missing">
+              Quick-pay macro for {app.label} is not loaded. Restart the relay to
+              seed the built-in deep-link macros.
+            </p>
+          ) : (
+            <form
+              className="quick-pay-form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                submit()
+              }}
+            >
           <div className="quick-pay-grid">
             <label className="quick-field quick-field-wide">
               <span>UPI ID</span>
@@ -3636,6 +3717,16 @@ function QuickUpiPayPanel({
                 <BankPinBox
                   secretRef={secretRef}
                   knownSecrets={knownSecrets}
+                  secretChoices={secretChoices}
+                  onSelectSecret={(nextRef) => {
+                    if (!macro || !selectedOption) return
+                    onUpdatePin(
+                      macro,
+                      'bank',
+                      String(selectedOption.value),
+                      nextRef
+                    )
+                  }}
                   fieldLabel="Bank account"
                   optionLabel={selectedOption.label}
                   draft={draft}
@@ -3675,7 +3766,9 @@ function QuickUpiPayPanel({
                     } · opens the Runs page with live view.`}
           </p>
         </form>
-      )}
+          )}
+        </div>
+      </details>
     </section>
   )
 }
@@ -3687,7 +3780,8 @@ function MacroRow({
   onRun,
   onEdit,
   onDelete,
-  onSaveSecret
+  onSaveSecret,
+  onSelectPin
 }: {
   macro: Macro
   secrets: SecretInfo[]
@@ -3696,6 +3790,11 @@ function MacroRow({
   onEdit: (macro: Macro) => void
   onDelete: (macro: Macro) => void
   onSaveSecret: (name: string, value: string) => boolean
+  onSelectPin: (
+    paramKey: string,
+    optionValue: string,
+    secretRef: string
+  ) => void
 }) {
   const paramEntries = Object.entries(macro.params ?? {})
   const keys = paramEntries.map(([key]) => key)
@@ -3763,7 +3862,7 @@ function MacroRow({
                   ) ?? options[0]
                 const secretRef = selected.secretRef?.trim() ?? ''
                 const tracksSecrets = options.some((option) => !!option.secretRef)
-                const pinReady = !!secretRef && knownSecrets.has(secretRef)
+                const secretChoices = pinSecretChoices(secrets, secretRef)
                 const draft = secretRef ? pinDrafts[secretRef] ?? '' : ''
                 return (
                   <div className="param-field param-field-wide" key={key}>
@@ -3796,6 +3895,10 @@ function MacroRow({
                       <BankPinBox
                         secretRef={secretRef}
                         knownSecrets={knownSecrets}
+                        secretChoices={secretChoices}
+                        onSelectSecret={(nextRef) =>
+                          onSelectPin(key, String(selected.value), nextRef)
+                        }
                         fieldLabel={label}
                         optionLabel={selected.label}
                         draft={draft}
@@ -4283,7 +4386,7 @@ function SecretsPanel({
           <input
             value={name}
             onChange={(event) => onName(event.target.value)}
-            placeholder="bank-password"
+            placeholder="upi-pin"
           />
         </label>
         <label className="secret-field">

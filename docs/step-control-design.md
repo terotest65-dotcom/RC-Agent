@@ -487,8 +487,8 @@ option's PIN is saved, with an inline field to save a missing one. Use
     "label": "Bank account",
     "default": "1",
     "options": [
-      { "value": "1", "label": "HDFC ••1234", "secretRef": "phonepe-upi-pin" },
-      { "value": "2", "label": "SBI ••5678", "secretRef": "phonepe-upi-pin-2" }
+      { "value": "1", "label": "HDFC ••1234", "secretRef": "upi-pin" },
+      { "value": "2", "label": "SBI ••5678", "secretRef": "upi-pin-2" }
     ]
   }
 },
@@ -499,8 +499,11 @@ option's PIN is saved, with an inline field to save a missing one. Use
 ```
 
 Conditional steps whose `when` is false do not require their secret, so each
-bank only needs the PIN it uses. Rename the option labels in the macro JSON to
-the actual account names shown in the app.
+bank only needs the PIN it uses. The built-in PhonePe, GPay, and Paytm macros
+share `upi-pin`, `upi-pin-2`, and `upi-pin-3` for bank accounts 1–3. On the
+macro page, each bank option has a **PIN secret** selector listing the common
+names plus existing secrets; changing it updates the macro option. Rename the
+option labels in the macro JSON to the actual account names shown in the app.
 
 **UPI quick-pay links.** `openUri` opens a validated UPI intent in the target
 app with URL-encoded parameters. Supported base schemes are `upi://pay` plus

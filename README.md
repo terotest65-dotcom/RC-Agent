@@ -130,10 +130,11 @@ right-side activity drawer:
   the app is already unlocked. A selector's `index` picks the Nth match
   (1-based) and accepts a `{{param}}`, so a macro can choose the first or second
   account from a list. A `select` parameter gives the operator a dropdown of
-  named options; each option can name its own PIN secret, and `enterPin` steps
-  can reference it with `"secretRef": "{{bank.secretRef}}"`. The selected bank
-  shows its PIN status inline and can save a missing PIN without leaving the
-  macro page. Set `ignoreCase` for labels that change case between
+  named options; the built-in UPI macros share three bank PIN secrets across
+  all apps — `upi-pin`, `upi-pin-2`, and `upi-pin-3`. A `PIN secret` selector
+  on the macro page lets each bank option use any saved secret, shows whether
+  it is saved, and lets operators save a missing PIN inline. `enterPin` steps
+  reference it with `"secretRef": "{{bank.secretRef}}"`. Set `ignoreCase` for labels that change case between
   screens, `descContains` for labels exposed as content descriptions, and
   `optional: true` on a best-effort step so it can be skipped.
 - **Recorder** — passive per-app recording: click **Record** on an app, then
