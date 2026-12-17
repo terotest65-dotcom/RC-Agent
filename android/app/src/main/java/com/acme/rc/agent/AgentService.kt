@@ -340,6 +340,10 @@ class AgentService : Service() {
                             .put("notifAccess", state.notificationAccess)
                             .put("deviceOwner", state.deviceOwner)
                             .put("stayAwake", state.stayAwake)
+                            .put(
+                                "blackScreen",
+                                RcAccessibilityService.instance?.isBlackOverlayVisible == true
+                            )
                             .put("devicePin", state.devicePin)
                             .put("pinFallback", state.pinFallback)
                             .put("appUnlockPackages", JSONArray(state.appUnlockPackages))
@@ -355,6 +359,34 @@ class AgentService : Service() {
     /** Push the current device state after a local credential change. */
     fun refreshState() {
         socket?.let { sendState(it) }
+    }
+
+    private fun applyBlackOverlay(
+        service: RcAccessibilityService,
+        cmdId: String,
+        enabled: Boolean
+    ) {
+        service.setBlackOverlay(enabled) { ok, error ->
+            if (ok) {
+                refreshState()
+                sendResult(
+                    cmdId,
+                    true,
+                    null,
+                    if (enabled) {
+                        "Black screen overlay shown on the device"
+                    } else {
+                        "Black screen overlay removed"
+                    }
+                )
+            } else {
+                sendResult(
+                    cmdId,
+                    false,
+                    error ?: "Could not update the black screen overlay"
+                )
+            }
+        }
     }
 
     // -----------------------------------------------------------------
@@ -483,6 +515,31 @@ class AgentService : Service() {
                     } catch (t: Throwable) {
                         sendResult(cmdId, false, t.message ?: t.javaClass.simpleName)
                     }
+                }
+                return
+            }
+            "blackScreen" -> {
+                val enabled = msg.optBoolean("enabled", true)
+                val service = RcAccessibilityService.instance
+                if (service == null) {
+                    sendResult(
+                        cmdId,
+                        false,
+                        "Accessibility service is not connected"
+                    )
+                    return
+                }
+                if (enabled) {
+                    scope.launch {
+                        try {
+                            DevicePower.wake(this@AgentService)
+                        } catch (_: Throwable) {
+                            // The overlay can still appear if the screen is already on.
+                        }
+                        applyBlackOverlay(service, cmdId, true)
+                    }
+                } else {
+                    applyBlackOverlay(service, cmdId, false)
                 }
                 return
             }

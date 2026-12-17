@@ -1314,8 +1314,8 @@ export default function App() {
 
                       <section className="panel nav-card">
                         <div className="composer-copy">
-                          <h2>Device navigation</h2>
-                          <p>Send system navigation keys to the phone.</p>
+                          <h2>Device controls</h2>
+                          <p>Navigation keys and a blank screen overlay.</p>
                         </div>
                         <div className="nav-actions">
                           <button
@@ -1339,6 +1339,29 @@ export default function App() {
                           >
                             <Icon name="home" />
                             Home
+                          </button>
+                          <button
+                            className={`btn ${
+                              selected.state?.blackScreen
+                                ? 'btn-primary'
+                                : 'btn-secondary'
+                            }`}
+                            disabled={actionDisabled}
+                            title={
+                              selected.state?.blackScreen
+                                ? 'Remove the black screen overlay.'
+                                : 'Show a blank black overlay without interrupting the current app or background work. Press again to exit.'
+                            }
+                            onClick={() =>
+                              sendCmd(selected.id, 'blackScreen', {
+                                enabled: !selected.state?.blackScreen
+                              })
+                            }
+                          >
+                            <Icon name="screen" />
+                            {selected.state?.blackScreen
+                              ? 'Exit black screen'
+                              : 'Black screen'}
                           </button>
                         </div>
                       </section>

@@ -9,7 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.Point
 import android.graphics.PointF
 import android.graphics.Rect
@@ -24,7 +26,9 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
+import android.view.Gravity
 import android.view.KeyEvent
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -113,6 +117,10 @@ class RcAccessibilityService : AccessibilityService() {
     private val lastLockTypeScan = AtomicLong(0)
     private var lastPushedPackage: String? = null
     private var lastStatePushAt = 0L
+    private var blackOverlayView: View? = null
+
+    val isBlackOverlayVisible: Boolean
+        get() = blackOverlayView != null
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val promptCheck = Runnable { maybePromptForUnlockEnrollment() }
@@ -205,6 +213,7 @@ class RcAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(promptCheck)
+        removeBlackOverlayView()
         try {
             unregisterReceiver(userPresentReceiver)
         } catch (_: Throwable) {
@@ -213,6 +222,85 @@ class RcAccessibilityService : AccessibilityService() {
         if (instance === this) instance = null
         Log.i(TAG, "accessibility service destroyed")
         super.onDestroy()
+    }
+
+    /**
+     * Adds or removes a full-screen black accessibility overlay. The window is
+     * non-focusable and non-touchable, so it sits above the current app without
+     * launching an activity, moving focus, pausing the app, or intercepting
+     * input. Background work and foreground screens keep running normally.
+     */
+    fun setBlackOverlay(enabled: Boolean, onDone: (Boolean, String?) -> Unit) {
+        mainHandler.post {
+            if (enabled) {
+                if (blackOverlayView != null) {
+                    onDone(true, null)
+                    return@post
+                }
+                try {
+                    val manager = getSystemService(WindowManager::class.java)
+                        ?: throw IllegalStateException("WindowManager is unavailable")
+                    val overlay = View(this).apply {
+                        setBackgroundColor(Color.BLACK)
+                    }
+                    val params = WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                        PixelFormat.OPAQUE
+                    ).apply {
+                        gravity = Gravity.TOP or Gravity.START
+                        layoutInDisplayCutoutMode =
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    }
+                    manager.addView(overlay, params)
+                    blackOverlayView = overlay
+                    onDone(true, null)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "black overlay add failed", t)
+                    onDone(
+                        false,
+                        "Could not show black screen: " +
+                            (t.message ?: t.javaClass.simpleName)
+                    )
+                }
+            } else {
+                val view = blackOverlayView
+                if (view == null) {
+                    onDone(true, null)
+                    return@post
+                }
+                try {
+                    getSystemService(WindowManager::class.java)?.removeView(view)
+                    blackOverlayView = null
+                    onDone(true, null)
+                } catch (t: Throwable) {
+                    blackOverlayView = null
+                    Log.w(TAG, "black overlay remove failed", t)
+                    onDone(
+                        false,
+                        "Could not remove black screen: " +
+                            (t.message ?: t.javaClass.simpleName)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun removeBlackOverlayView() {
+        val view = blackOverlayView
+        blackOverlayView = null
+        if (view == null) return
+        try {
+            getSystemService(WindowManager::class.java)?.removeView(view)
+        } catch (_: Throwable) {
+            // The window may already be gone with the service.
+        }
     }
 
     // ---------------------------------------------------------------------

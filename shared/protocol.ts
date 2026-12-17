@@ -34,6 +34,7 @@ export interface DeviceState {
   notifAccess: boolean
   deviceOwner: boolean
   stayAwake: boolean
+  blackScreen?: boolean
   devicePin?: boolean
   pinFallback?: boolean
   appUnlockPackages?: string[]
@@ -520,6 +521,7 @@ export type ActionName =
   | 'callForward'
   | 'wake'
   | 'unlock'
+  | 'blackScreen'
   | 'setDevicePin'
   | 'clearDevicePin'
   | 'openEnrollment'

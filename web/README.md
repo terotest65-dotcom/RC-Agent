@@ -46,6 +46,10 @@ stretch for touch. Fonts are self-hosted Figtree and IBM Plex Mono.
 
 - snapshot with numbered hotspot overlay; tap any hotspot to send `tap`
 - element list for tap/type/scroll plus Back / Home / Recents
+- **Black screen** toggle: shows a full-screen black accessibility overlay
+  without launching an activity, changing focus, or intercepting input, so
+  foreground apps and background work continue uninterrupted. Press again to
+  remove it.
 - **Composer**: type text in the panel and press **Insert** to set it into the
   focused field on the device (`inputText`), or **Insert + Enter** to set it
   and press the IME enter key.
