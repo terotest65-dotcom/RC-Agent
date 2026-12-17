@@ -2033,6 +2033,23 @@ wss.on('connection', (ws, req) => {
         return
       }
 
+      if (msg.t === 'secretReveal') {
+        const id = String(msg.secretId ?? '')
+        const secret = secrets.get(id)
+        if (!secret) {
+          fail('secret not found')
+          return
+        }
+        send(ws, {
+          t: 'secretRevealed',
+          secretId: secret.id,
+          name: secret.name,
+          value: decryptSecret(secret)
+        })
+        log(`secret revealed: ${secret.name}`)
+        return
+      }
+
       if (msg.t === 'secretDelete') {
         const id = String(msg.secretId ?? '')
         if (id) secrets.delete(id)

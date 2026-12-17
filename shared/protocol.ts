@@ -440,6 +440,13 @@ export interface SecretSavedMessage {
   secret: SecretInfo
 }
 
+export interface SecretRevealedMessage {
+  t: 'secretRevealed'
+  secretId: string
+  name: string
+  value: string
+}
+
 export interface ProfileMessage {
   t: 'profile'
   deviceId: string
@@ -497,6 +504,7 @@ export type ServerMessage =
   | PromptMessage
   | SecretsMessage
   | SecretSavedMessage
+  | SecretRevealedMessage
   | TelephonyMessage
   | ProfileMessage
   | SmsListMessage

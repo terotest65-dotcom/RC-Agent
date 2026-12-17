@@ -53,6 +53,8 @@ type IconName =
   | 'lock'
   | 'back'
   | 'home'
+  | 'eye'
+  | 'eye-off'
 
 const TABS: Array<{ key: Tab; label: string; icon: IconName }> = [
   { key: 'control', label: 'Control', icon: 'control' },
@@ -173,6 +175,7 @@ export default function App() {
   const [recordEvents, setRecordEvents] = useState<RecordEvent[]>([])
 
   const [secrets, setSecrets] = useState<SecretInfo[]>([])
+  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, string>>({})
   const [secretName, setSecretName] = useState('')
   const [secretValue, setSecretValue] = useState('')
   const [prompt, setPrompt] = useState<PromptMessage | null>(null)
@@ -563,10 +566,27 @@ export default function App() {
           break
         case 'secrets':
           setSecrets(msg.secrets)
+          setRevealedSecrets((prev) => {
+            const ids = new Set(msg.secrets.map((secret) => secret.id))
+            const next: Record<string, string> = {}
+            let changed = false
+            for (const [id, value] of Object.entries(prev)) {
+              if (ids.has(id)) next[id] = value
+              else changed = true
+            }
+            return changed ? next : prev
+          })
           break
         case 'secretSaved':
           setRunNotice(null)
           appendLog(`secret saved: ${msg.secret.name}`)
+          break
+        case 'secretRevealed':
+          setRevealedSecrets((prev) => ({
+            ...prev,
+            [msg.secretId]: msg.value
+          }))
+          appendLog(`secret revealed: ${msg.name}`)
           break
         case 'prompt':
           setPrompt(msg)
@@ -846,7 +866,26 @@ export default function App() {
   }
 
   const deleteSecret = (id: string) => {
+    setRevealedSecrets((prev) => {
+      if (!(id in prev)) return prev
+      const next = { ...prev }
+      delete next[id]
+      return next
+    })
     sendRaw({ t: 'secretDelete', secretId: id })
+  }
+
+  const revealSecret = (id: string) => {
+    sendRaw({ t: 'secretReveal', secretId: id })
+  }
+
+  const hideSecret = (id: string) => {
+    setRevealedSecrets((prev) => {
+      if (!(id in prev)) return prev
+      const next = { ...prev }
+      delete next[id]
+      return next
+    })
   }
 
   const submitPrompt = () => {
@@ -1549,12 +1588,15 @@ export default function App() {
                 {tab === 'secrets' && (
                   <SecretsPanel
                     secrets={secrets}
+                    revealed={revealedSecrets}
                     name={secretName}
                     value={secretValue}
                     onName={setSecretName}
                     onValue={setSecretValue}
                     onSave={saveSecret}
                     onDelete={deleteSecret}
+                    onReveal={revealSecret}
+                    onHide={hideSecret}
                   />
                 )}
               </div>
@@ -1951,6 +1993,22 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
         <svg {...common} aria-hidden="true">
           <path d="M3 11l9-8 9 8" />
           <path d="M5 10v10h14V10" />
+        </svg>
+      )
+    case 'eye':
+      return (
+        <svg {...common} aria-hidden="true">
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      )
+    case 'eye-off':
+      return (
+        <svg {...common} aria-hidden="true">
+          <path d="M3 3l18 18" />
+          <path d="M10.6 5.2A10.5 10.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1" />
+          <path d="M6.5 6.9C3.6 8.7 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 4.2-.9" />
+          <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
         </svg>
       )
     default:
@@ -4351,20 +4409,26 @@ function RunReport({
 
 function SecretsPanel({
   secrets,
+  revealed,
   name,
   value,
   onName,
   onValue,
   onSave,
-  onDelete
+  onDelete,
+  onReveal,
+  onHide
 }: {
   secrets: SecretInfo[]
+  revealed: Record<string, string>
   name: string
   value: string
   onName: (value: string) => void
   onValue: (value: string) => void
   onSave: () => void
   onDelete: (id: string) => void
+  onReveal: (id: string) => void
+  onHide: (id: string) => void
 }) {
   return (
     <section className="panel">
@@ -4376,8 +4440,9 @@ function SecretsPanel({
       </div>
 
       <p className="hint secret-hint">
-        Values are encrypted at rest and never returned to the browser. Reference
-        one from a step with <code>"secretRef": "name"</code>.
+        Values are encrypted at rest and hidden by default. Reference one from a
+        step with <code>"secretRef": "name"</code>, or click the eye button to
+        reveal a saved value.
       </p>
 
       <div className="secret-form">
@@ -4394,7 +4459,7 @@ function SecretsPanel({
           <input
             value={value}
             onChange={(event) => onValue(event.target.value)}
-            placeholder="Write-only"
+            placeholder="Enter secret value"
             type="password"
           />
         </label>
@@ -4410,22 +4475,52 @@ function SecretsPanel({
       <div className="secret-list">
         <div className="list-head">
           <h3>Stored references</h3>
-          <span className="panel-sub">write-only</span>
+          <span className="panel-sub">encrypted at rest</span>
         </div>
-        {secrets.map((secret) => (
-          <div className="secret-row" key={secret.id}>
-            <span className="secret-name">{secret.name}</span>
-            <span className="secret-meta">
-              {new Date(secret.createdAt).toLocaleString()}
-            </span>
-            <button
-              className="btn btn-ghost btn-small"
-              onClick={() => onDelete(secret.id)}
-            >
-              Delete
-            </button>
-          </div>
-        ))}
+        {secrets.map((secret) => {
+          const shown = revealed[secret.id]
+          const isRevealed = shown !== undefined
+          return (
+            <div className="secret-row" key={secret.id}>
+              <div className="secret-main">
+                <span className="secret-name">{secret.name}</span>
+                {isRevealed ? (
+                  <code className="secret-value revealed">{shown}</code>
+                ) : (
+                  <span className="secret-value masked" aria-label="Hidden value">
+                    ••••••••
+                  </span>
+                )}
+              </div>
+              <span className="secret-meta">
+                {new Date(secret.createdAt).toLocaleString()}
+              </span>
+              <div className="secret-actions">
+                <button
+                  className="btn btn-ghost btn-small secret-eye"
+                  onClick={() =>
+                    isRevealed ? onHide(secret.id) : onReveal(secret.id)
+                  }
+                  aria-label={
+                    isRevealed
+                      ? `Hide ${secret.name}`
+                      : `View ${secret.name}`
+                  }
+                  title={isRevealed ? 'Hide value' : 'View value'}
+                >
+                  <Icon name={isRevealed ? 'eye-off' : 'eye'} size={16} />
+                  {isRevealed ? 'Hide' : 'View'}
+                </button>
+                <button
+                  className="btn btn-ghost btn-small"
+                  onClick={() => onDelete(secret.id)}
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          )
+        })}
         {secrets.length === 0 && <p className="empty">No secrets yet.</p>}
       </div>
     </section>

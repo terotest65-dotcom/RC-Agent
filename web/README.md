@@ -103,8 +103,9 @@ There is no approval step or separate operator login.
 
 ## Phase 3 surface
 
-- **Secrets** tab: add/delete named secrets; values are write-only and encrypted
-  at rest. Use `"secretRef": "name"` in a `setText` step.
+- **Secrets** tab: add/delete named secrets; values are encrypted at rest,
+  hidden by default, and can be revealed per row with the eye button. Use
+  `"secretRef": "name"` in a `setText` step.
 - **Grid** toggle in the snapshot panel: 6×10 numbered cells, sends `tapXY`.
 - **Draft macro** in the recorder: converts recorded taps/text into an editable
   macro draft.

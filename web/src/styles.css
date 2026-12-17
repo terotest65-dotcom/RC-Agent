@@ -2828,6 +2828,49 @@ select:focus {
   overflow-wrap: anywhere;
 }
 
+.secret-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.secret-value {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.secret-value.masked {
+  color: var(--muted-2);
+  letter-spacing: 0.14em;
+}
+
+.secret-value.revealed {
+  display: inline-block;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.secret-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.secret-eye {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .secret-meta {
   color: var(--muted);
   font-size: 11.5px;
@@ -4182,9 +4225,16 @@ select:focus {
     grid-row: 2;
   }
 
-  .secret-row .btn {
+  .secret-actions {
     grid-column: 2;
     grid-row: 1 / span 2;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
+  .secret-row .btn {
+    grid-column: auto;
+    grid-row: auto;
   }
 
   .activity-drawer {

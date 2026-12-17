@@ -144,7 +144,8 @@ right-side activity drawer:
 - **Runs** — run history with per-step status, timing, errors, and checkpoint
   screenshots. An active run also shows a live device view that streams frames
   from the phone beside the steps; frames pause while a PIN/secret step runs.
-- **Secrets** — write-only encrypted values for `secretRef` steps.
+- **Secrets** — encrypted values for `secretRef` steps, hidden by default with
+  a per-row eye button to reveal.
 
 A sample macro **Settings — open Network & internet** is seeded by the relay.
 Macros persist in `server/data/macros.json`.
@@ -155,8 +156,8 @@ Macros persist in `server/data/macros.json`.
   one. If none arrives, the admin panel shows an OTP prompt and the operator can
   type it.
 - **Secrets:** add named secrets in the **Secrets** tab; use
-  `"secretRef": "name"` in a `setText` step. Values are encrypted at rest and
-  never returned to the browser.
+  `"secretRef": "name"` in a `setText` step. Values are encrypted at rest,
+  hidden by default, and revealed on demand with the eye button in Secrets.
 - **Grid:** toggle **Grid** in the snapshot panel for a 6×10 coordinate grid.
 - **Draft macro:** record a session in **Recorder**, then click **Draft macro**
   to get an editable macro skeleton.
