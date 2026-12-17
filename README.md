@@ -81,8 +81,9 @@ The web panel is a clean light dashboard — a sidebar with section navigation
 and device cards, a sticky topbar, readable status cards, large buttons, and a
 right-side activity drawer:
 
-- **Control** — apps, snapshot with hotspots, tap/type/scroll, back/home/
-  recents, a composer that types into the focused field on the device
+- **Control** — apps, snapshot with hotspots, tap/type/scroll, **Back** and
+  **Home** buttons to send system navigation keys, a composer that types into
+  the focused field on the device
   (`Insert` = set text, `Insert + Enter` = set text and press the IME enter key),
   plus **Wake**, **Lock**, and **Unlock** actions and a **Device unlock** panel.
   Wake works while the screen is off. Lock uses `GLOBAL_ACTION_LOCK_SCREEN`.

@@ -1364,6 +1364,25 @@ select:focus {
   padding: 14px 18px;
 }
 
+.nav-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+}
+
+.nav-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nav-actions .btn {
+  justify-content: center;
+  min-width: 110px;
+}
+
 .composer-copy {
   min-width: 160px;
 }
@@ -3771,6 +3790,16 @@ select:focus {
     align-items: stretch;
     flex-direction: column;
     gap: 10px;
+  }
+
+  .nav-card {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .nav-actions .btn {
+    flex: 1;
   }
 
   .composer-field {

@@ -1354,6 +1354,33 @@ function paramString(params: Record<string, unknown>, key: string) {
   return value == null ? '' : String(value)
 }
 
+function prepareMacroParams(
+  macro: Macro,
+  raw: Record<string, unknown>
+): Record<string, unknown> {
+  const params: Record<string, unknown> = {}
+  for (const [key, param] of Object.entries(macro.params ?? {})) {
+    const provided = raw[key]
+    const missing =
+      provided === undefined ||
+      provided === null ||
+      String(provided).trim() === ''
+    if (!missing) {
+      params[key] = provided
+    } else if (param.default != null) {
+      params[key] = param.default
+    } else if (param.type === 'select' && param.options?.[0]) {
+      params[key] = String(param.options[0].value)
+    } else if (provided !== undefined) {
+      params[key] = provided
+    }
+  }
+  for (const [key, value] of Object.entries(raw)) {
+    if (!(key in params)) params[key] = value
+  }
+  return params
+}
+
 function stepConditionMet(
   when: MacroStep['when'],
   params: Record<string, unknown>
@@ -2072,7 +2099,7 @@ wss.on('connection', (ws, req) => {
         }
 
         if (msg.action === 'runMacro') {
-          const params =
+          const rawParams =
             msg.params && typeof msg.params === 'object' ? msg.params : {}
 
           const macro = macros.get(String(msg.macroId))
@@ -2084,10 +2111,11 @@ wss.on('connection', (ws, req) => {
               String(msg.macroId ?? ''),
               'unknown macro',
               message,
-              params
+              rawParams
             )
             return
           }
+          const params = prepareMacroParams(macro, rawParams)
 
           if (macro.maxAmount != null) {
             const amount = Number(params.amount)

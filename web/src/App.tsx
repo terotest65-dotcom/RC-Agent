@@ -51,6 +51,8 @@ type IconName =
   | 'sun'
   | 'unlock'
   | 'lock'
+  | 'back'
+  | 'home'
 
 const TABS: Array<{ key: Tab; label: string; icon: IconName }> = [
   { key: 'control', label: 'Control', icon: 'control' },
@@ -1236,6 +1238,37 @@ export default function App() {
                         </div>
                       </section>
 
+                      <section className="panel nav-card">
+                        <div className="composer-copy">
+                          <h2>Device navigation</h2>
+                          <p>Send system navigation keys to the phone.</p>
+                        </div>
+                        <div className="nav-actions">
+                          <button
+                            className="btn btn-secondary"
+                            disabled={actionDisabled}
+                            title="Go back on the device"
+                            onClick={() =>
+                              sendCmd(selected.id, 'globalAction', { name: 'back' })
+                            }
+                          >
+                            <Icon name="back" />
+                            Back
+                          </button>
+                          <button
+                            className="btn btn-secondary"
+                            disabled={actionDisabled}
+                            title="Go to the device home screen"
+                            onClick={() =>
+                              sendCmd(selected.id, 'globalAction', { name: 'home' })
+                            }
+                          >
+                            <Icon name="home" />
+                            Home
+                          </button>
+                        </div>
+                      </section>
+
                       <SnapshotCard
                         snapshot={snapshot}
                         busy={busy}
@@ -1874,6 +1907,19 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
         <svg {...common} aria-hidden="true">
           <rect x="4" y="10" width="16" height="11" rx="2" />
           <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+        </svg>
+      )
+    case 'back':
+      return (
+        <svg {...common} aria-hidden="true">
+          <path d="M19 12H5M11 18l-6-6 6-6" />
+        </svg>
+      )
+    case 'home':
+      return (
+        <svg {...common} aria-hidden="true">
+          <path d="M3 11l9-8 9 8" />
+          <path d="M5 10v10h14V10" />
         </svg>
       )
     default:

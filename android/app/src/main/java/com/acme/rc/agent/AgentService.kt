@@ -1188,8 +1188,18 @@ class AgentService : Service() {
                 delay(800)
             }
             "openUri" -> {
-                val rawUri = step.uri
+                val uriTemplate = step.uri
                     ?: return StepResult("failed", "openUri requires uri")
+                val rawUri = if (uriTemplate.contains("{{")) {
+                    when (step.pkg) {
+                        "com.phonepe.app" -> "phonepe://pay"
+                        "com.google.android.apps.nbu.paisa.user" -> "tez://upi/pay"
+                        "net.one97.paytm" -> "paytmmp://pay"
+                        else -> "upi://pay"
+                    }
+                } else {
+                    uriTemplate
+                }
                 val query = linkedMapOf<String, String>()
                 for ((key, value) in step.query.orEmpty()) {
                     if (key !in UPI_QUERY_KEYS) {
