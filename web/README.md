@@ -84,12 +84,14 @@ There is no approval step or separate operator login.
 
 ## Phase 2 surface
 
-- **Macros** tab: a **Quick UPI pay** card picks PhonePe, Google Pay, or Paytm,
-  takes UPI ID, payee name, amount, bank account, and a per-app link choice
-  (app-specific scheme such as `phonepe://pay` / `tez://upi/pay` /
-  `paytmmp://pay`, or generic `upi://pay` fallback) with per-bank PIN selection. The JSON editor, save/delete,
-  per-macro parameter forms, and Run remain below. Built-in UPI macros default
-  to shared secrets `upi-pin`, `upi-pin-2`, and `upi-pin-3`; select parameters
+- **Macros** tab: a collapsible **Quick UPI pay** card picks PhonePe, Google
+  Pay, or Paytm, takes UPI ID, payee name, amount, bank account, and a per-app
+  link choice (app-specific scheme such as `phonepe://pay` / `tez://upi/pay` /
+  `paytmmp://pay`, or generic `upi://pay` fallback) with per-bank PIN
+  selection. Below, saved macros appear as compact searchable cards; each
+  macro's parameter form sits behind **Configure & run**, and the JSON editor
+  opens beside the list only while editing. Built-in UPI macros default to
+  shared secrets `upi-pin`, `upi-pin-2`, and `upi-pin-3`; select parameters
   render as a dropdown with a **PIN secret** selector, inline save for missing
   PINs, and `{{bank.secretRef}}` step references.
 - **Recorder** tab: start/stop; live feed of text, taps, scrolls, and window

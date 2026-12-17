@@ -185,6 +185,7 @@ export default function App() {
   const [typing, setTyping] = useState('')
   const [showLog, setShowLog] = useState(false)
   const [appQuery, setAppQuery] = useState('')
+  const [macroQuery, setMacroQuery] = useState('')
   const [macroEditorOpen, setMacroEditorOpen] = useState(false)
   const [smsMessages, setSmsMessages] = useState<SmsRecord[]>([])
   const [smsLoading, setSmsLoading] = useState(false)
@@ -696,6 +697,18 @@ export default function App() {
 
   const appLabel = (pkg?: string | null) =>
     apps.find((a) => a.pkg === pkg)?.label ?? pkg ?? 'unknown'
+
+  const visibleMacros = useMemo(() => {
+    const query = macroQuery.trim().toLowerCase()
+    if (!query) return macros
+    return macros.filter((macro) => {
+      const app =
+        apps.find((item) => item.pkg === macro.appPackage)?.label ?? ''
+      return [macro.name, macro.id, macro.appPackage ?? '', app].some((value) =>
+        value.toLowerCase().includes(query)
+      )
+    })
+  }, [apps, macroQuery, macros])
 
   const tapElement = (element: Element) => {
     if (!selected || !snapshot) return
@@ -1494,34 +1507,59 @@ export default function App() {
                       onUpdatePin={updateMacroPinRef}
                     />
 
-                    <div className="macro-layout">
+                    <div
+                      className={`macro-layout ${macroEditorOpen ? 'editing' : ''}`}
+                    >
                       <div className="macro-list">
-                        {macros.map((macro) => (
-                          <MacroRow
-                            key={macro.id}
-                            macro={macro}
-                            secrets={secrets}
-                            disabled={runDisabled}
-                            onRun={runMacro}
-                            onEdit={editMacro}
-                            onDelete={deleteMacro}
-                            onSaveSecret={saveNamedSecret}
-                            onSelectPin={(paramKey, optionValue, secretRef) =>
-                              updateMacroPinRef(
-                                macro,
-                                paramKey,
-                                optionValue,
-                                secretRef
-                              )
-                            }
+                        <div className="macro-list-head">
+                          <input
+                            className="input macro-search"
+                            value={macroQuery}
+                            onChange={(event) => setMacroQuery(event.target.value)}
+                            placeholder="Search macros"
+                            aria-label="Search macros"
                           />
-                        ))}
+                          <span className="panel-sub">
+                            {macroQuery.trim()
+                              ? `${visibleMacros.length} of ${macros.length}`
+                              : ''}
+                          </span>
+                        </div>
+
+                        <div className="macro-cards">
+                          {visibleMacros.map((macro) => (
+                            <MacroRow
+                              key={macro.id}
+                              macro={macro}
+                              appLabel={appLabel}
+                              secrets={secrets}
+                              disabled={runDisabled}
+                              onRun={runMacro}
+                              onEdit={editMacro}
+                              onDelete={deleteMacro}
+                              onSaveSecret={saveNamedSecret}
+                              onSelectPin={(paramKey, optionValue, secretRef) =>
+                                updateMacroPinRef(
+                                  macro,
+                                  paramKey,
+                                  optionValue,
+                                  secretRef
+                                )
+                              }
+                            />
+                          ))}
+                        </div>
                         {macros.length === 0 && (
                           <p className="empty">No macros yet.</p>
                         )}
+                        {macros.length > 0 && visibleMacros.length === 0 && (
+                          <p className="empty">
+                            No macros match “{macroQuery.trim()}”.
+                          </p>
+                        )}
                       </div>
 
-                      {macroEditorOpen ? (
+                      {macroEditorOpen && (
                         <div className="macro-editor-panel">
                           <div className="editor-head">
                             <h3>JSON definition</h3>
@@ -1550,11 +1588,6 @@ export default function App() {
                             }
                             spellCheck={false}
                           />
-                        </div>
-                      ) : (
-                        <div className="editor-placeholder">
-                          <h3>Select a macro to edit</h3>
-                          <p>Or create a new one to get started.</p>
                         </div>
                       )}
                     </div>
@@ -3833,6 +3866,7 @@ function QuickUpiPayPanel({
 
 function MacroRow({
   macro,
+  appLabel,
   secrets,
   disabled,
   onRun,
@@ -3842,6 +3876,7 @@ function MacroRow({
   onSelectPin
 }: {
   macro: Macro
+  appLabel: (pkg?: string | null) => string
   secrets: SecretInfo[]
   disabled: boolean
   onRun: (macro: Macro, params: Record<string, string>) => void
@@ -3892,22 +3927,55 @@ function MacroRow({
 
   const knownSecrets = new Set(secrets.flatMap((secret) => [secret.name, secret.id]))
 
+  const requiredCount = paramEntries.filter(([, param]) => param.required).length
+  const hasParams = paramEntries.length > 0
+
   return (
-    <div className="macro-row">
-      <div className="macro-main">
-        <div className="macro-title">
-          <h3>{macro.name}</h3>
-          <span className="panel-sub">{macro.steps.length} steps</span>
+    <div className="macro-row" title={`Macro ID: ${macro.id}`}>
+      <div className="macro-card-head">
+        <div className="macro-main">
+          <div className="macro-title">
+            <h3>{macro.name}</h3>
+            {macro.maxAmount != null && (
+              <span className="macro-chip macro-chip-warn">
+                Max ₹{macro.maxAmount}
+              </span>
+            )}
+          </div>
+          <div className="macro-meta">
+            <span className="macro-chip">
+              {macro.appPackage ? appLabel(macro.appPackage) : 'Any app'}
+            </span>
+            <span className="macro-chip">{macro.steps.length} steps</span>
+          </div>
         </div>
-        <div className="macro-meta">
-          {macro.appPackage ?? 'any app'} <span>/</span> {macro.id}
-          {macro.maxAmount != null && (
-            <>
-              {' '}<span>/</span> max ₹{macro.maxAmount}
-            </>
+        <div className="macro-actions">
+          {!hasParams && (
+            <button
+              className="btn btn-ink btn-small"
+              onClick={() => onRun(macro, values)}
+              disabled={disabled}
+            >
+              Run
+            </button>
           )}
+          <button className="btn btn-ghost btn-small" onClick={() => onEdit(macro)}>
+            Edit
+          </button>
+          <button className="btn btn-ghost btn-small" onClick={() => onDelete(macro)}>
+            Delete
+          </button>
         </div>
-        {paramEntries.length > 0 && (
+      </div>
+      {hasParams && (
+        <details className="macro-run-options">
+          <summary>
+            <span>Configure &amp; run</span>
+            <span className="macro-run-summary-hint">
+              {paramEntries.length} {paramEntries.length === 1 ? 'field' : 'fields'}
+              {requiredCount > 0 ? ` · ${requiredCount} required` : ''}
+            </span>
+          </summary>
           <div className="params">
             {paramEntries.map(([key, param]) => {
               const label = paramLabel(key, param)
@@ -3999,23 +4067,20 @@ function MacroRow({
               )
             })}
           </div>
-        )}
-      </div>
-      <div className="macro-actions">
-        <button
-          className="btn btn-ink btn-small"
-          onClick={() => onRun(macro, values)}
-          disabled={disabled}
-        >
-          Run
-        </button>
-        <button className="btn btn-ghost btn-small" onClick={() => onEdit(macro)}>
-          Edit
-        </button>
-        <button className="btn btn-ghost btn-small" onClick={() => onDelete(macro)}>
-          Delete
-        </button>
-      </div>
+          <div className="macro-run-bar">
+            <button
+              className="btn btn-primary btn-small"
+              onClick={() => onRun(macro, values)}
+              disabled={disabled}
+            >
+              Run macro
+            </button>
+            <span className="macro-run-hint">
+              Runs on the selected device and opens the live run.
+            </span>
+          </div>
+        </details>
+      )}
     </div>
   )
 }
