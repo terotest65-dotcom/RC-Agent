@@ -455,7 +455,8 @@ const BUILTIN_MACROS: Macro[] = [
       {
         op: 'tapFirst',
         selectors: [
-          { hintContains: 'Amount' },
+          { hintContains: 'Amount', ignoreCase: true },
+          { contains: 'Enter amount', ignoreCase: true },
           { contains: 'Verify & Send Money' },
           { contains: '{{upiId}}', index: 2 }
         ],
@@ -463,23 +464,29 @@ const BUILTIN_MACROS: Macro[] = [
       },
       {
         op: 'waitFor',
-        selector: { contains: 'PROCEED' },
+        selector: { contains: 'PROCEED', ignoreCase: true },
         timeoutMs: 6000,
         optional: true
       },
       {
         op: 'setText',
-        selector: { hintContains: 'Nickname' },
+        selector: { hintContains: 'Nickname', ignoreCase: true },
         text: '{{nickname}}',
         optional: true
       },
-      { op: 'tapIfExists', selector: { contains: 'PROCEED' } },
+      { op: 'tapIfExists', selector: { contains: 'PROCEED', ignoreCase: true } },
       {
-        op: 'waitFor',
-        selector: { hintContains: 'Amount' },
+        op: 'waitForFirst',
+        selectors: [
+          { hintContains: 'Amount', ignoreCase: true },
+          { contains: 'Enter amount', ignoreCase: true },
+          { text: 'PAY', ignoreCase: true }
+        ],
         timeoutMs: 12000
       },
-      { op: 'tap', selector: { hintContains: 'Amount' } },
+      { op: 'tapIfExists', selector: { hintContains: 'Amount', ignoreCase: true } },
+      { op: 'tapIfExists', selector: { contains: 'Enter amount', ignoreCase: true } },
+      { op: 'tapIfExists', selector: { editable: true } },
       { op: 'enterDigits', text: '{{amount}}', pinMethod: 'click' },
       {
         op: 'waitFor',
