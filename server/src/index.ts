@@ -42,7 +42,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 26
+const BUILTIN_VERSION = 27
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -936,6 +936,8 @@ const BUILTIN_MACROS: Macro[] = [
         when: { param: 'bank', notEquals: '1' }
       },
       { op: 'tapIfExists', selector: { text: 'PAY', ignoreCase: true } },
+      { op: 'appUnlock', package: 'com.phonepe.app' },
+      { op: 'tapIfExists', selector: { text: 'PAY', ignoreCase: true } },
       {
         op: 'enterPin',
         secretRef: '{{bank.secretRef}}',
@@ -977,6 +979,9 @@ const BUILTIN_MACROS: Macro[] = [
       },
       { op: 'tapIfExists', selector: { contains: 'Proceed', ignoreCase: true } },
       { op: 'tapIfExists', selector: { contains: 'Next', ignoreCase: true } },
+      { op: 'tapIfExists', selector: { desc: 'Pay', ignoreCase: true } },
+      { op: 'tapIfExists', selector: { text: 'Pay', ignoreCase: true } },
+      { op: 'appUnlock', package: 'com.google.android.apps.nbu.paisa.user' },
       { op: 'tapIfExists', selector: { desc: 'Pay', ignoreCase: true } },
       { op: 'tapIfExists', selector: { text: 'Pay', ignoreCase: true } },
       {
@@ -1021,6 +1026,9 @@ const BUILTIN_MACROS: Macro[] = [
         selector: { contains: 'Bank -', ignoreCase: true, index: '{{bank}}' },
         when: { param: 'bank', notEquals: '1' }
       },
+      { op: 'tapIfExists', selector: { contains: 'Pay Securely' } },
+      { op: 'tapIfExists', selector: { text: 'Pay', ignoreCase: true } },
+      { op: 'appUnlock', package: 'net.one97.paytm' },
       { op: 'tapIfExists', selector: { contains: 'Pay Securely' } },
       { op: 'tapIfExists', selector: { text: 'Pay', ignoreCase: true } },
       {

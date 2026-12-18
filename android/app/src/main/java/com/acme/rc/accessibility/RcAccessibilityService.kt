@@ -1122,7 +1122,11 @@ class RcAccessibilityService : AccessibilityService() {
         } catch (_: Throwable) {
             emptyList()
         }
-        val candidates = roots.ifEmpty { listOfNotNull(activeRoot()) }
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        val candidates = roots.ifEmpty {
+            if (keyguard?.isKeyguardLocked == true) listOfNotNull(activeRoot())
+            else emptyList()
+        }
         for (root in candidates) {
             val focused = try {
                 root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
@@ -1719,7 +1723,6 @@ class RcAccessibilityService : AccessibilityService() {
                 var unlockAgain = findUnlockAgainOption()
                 if (unlockAgain == null &&
                     !hasAppLockScreen() &&
-                    !isCredentialScreenPresent() &&
                     !findBiometricPrompt()
                 ) {
                     // A dismissed app lock sometimes shows a delayed "Unlock
@@ -1728,7 +1731,6 @@ class RcAccessibilityService : AccessibilityService() {
                     unlockAgain = findUnlockAgainOption()
                     if (unlockAgain == null &&
                         !hasAppLockScreen() &&
-                        !isCredentialScreenPresent() &&
                         !findBiometricPrompt()
                     ) {
                         return@withContext PinUnlockResult(
@@ -1872,7 +1874,7 @@ class RcAccessibilityService : AccessibilityService() {
         if (findPatternView() != null) return true
         if (findLockScreenField() != null) return true
         val field = findAppField()
-        if (field?.isPassword == true) return true
+        if (field?.isPassword == true && field.isVisibleToUser) return true
         if (scanKeypad().digits.size >= 10 && hasLockText()) return true
         return false
     }
