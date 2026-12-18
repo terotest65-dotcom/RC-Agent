@@ -121,7 +121,9 @@ right-side activity drawer:
   pay** panel selects PhonePe, Google Pay, or Paytm and opens the app with
   payee and amount prefilled via app-specific UPI schemes (`phonepe://pay`,
   `tez://upi/pay`, `paytmmp://pay`) or the generic `upi://pay` fallback
-  (`openUri` step), then enters the selected bank's saved PIN. The existing
+  (`openUri` step), then enters the selected bank's saved PIN. Quick UPI pay
+  can also parse a pasted `upi://pay` or app-specific payment link instead of
+  filling in the UPI ID, payee, and amount fields. The existing
   navigation-based payment macros remain available. App-level PIN
   screens use an `enterPin` step with a `secretRef`; it taps a labeled keypad
   or fills a text field without exposing the PIN in the run report. Use

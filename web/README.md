@@ -92,7 +92,10 @@ There is no approval step or separate operator login.
   Pay, or Paytm, takes UPI ID, payee name, amount, bank account, and a per-app
   link choice (app-specific scheme such as `phonepe://pay` / `tez://upi/pay` /
   `paytmmp://pay`, or generic `upi://pay` fallback) with per-bank PIN
-  selection. Below, saved macros appear as compact searchable cards; each
+  selection. A **Paste UPI link** mode extracts the UPI ID, payee, amount, and
+  link scheme directly from a pasted payment link instead of typing those
+  fields; optional `tn`, `tr`, and `tid` values are preserved and shown in the
+  preview. Below, saved macros appear as compact searchable cards; each
   macro's parameter form sits behind **Configure & run**, and the JSON editor
   opens beside the list only while editing. Built-in UPI macros default to
   shared secrets `upi-pin`, `upi-pin-2`, and `upi-pin-3`; select parameters

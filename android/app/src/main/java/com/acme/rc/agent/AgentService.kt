@@ -1262,7 +1262,14 @@ class AgentService : Service() {
                     if (key !in UPI_QUERY_KEYS) {
                         return StepResult("failed", "unsupported UPI parameter: $key")
                     }
-                    if (value.isNotBlank()) query[key] = value.trim()
+                    val trimmed = value.trim()
+                    // Optional template fields can remain unresolved for older clients.
+                    if (trimmed.isNotBlank() &&
+                        !trimmed.contains("{{") &&
+                        !trimmed.contains("}}")
+                    ) {
+                        query[key] = trimmed
+                    }
                 }
                 val pa = query["pa"].orEmpty()
                 if (!UPI_ID_PATTERN.matches(pa)) {

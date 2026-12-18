@@ -42,7 +42,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 25
+const BUILTIN_VERSION = 26
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -190,6 +190,24 @@ function quickPayParams(appLabel: string, appScheme: string) {
       required: true,
       default: 1
     },
+    note: {
+      type: 'string' as const,
+      label: 'Note (tn)',
+      placeholder: 'Optional note',
+      required: false
+    },
+    reference: {
+      type: 'string' as const,
+      label: 'Reference (tr)',
+      placeholder: 'Optional reference',
+      required: false
+    },
+    transactionId: {
+      type: 'string' as const,
+      label: 'Txn ID (tid)',
+      placeholder: 'Optional transaction ID',
+      required: false
+    },
     bank: upiBankParam(),
     link: quickPayLinkParam(appLabel, appScheme)
   }
@@ -204,7 +222,10 @@ function upiOpenStep(appPackage: string): MacroStep {
       pa: '{{upiId}}',
       pn: '{{payeeName}}',
       am: '{{amount}}',
-      cu: 'INR'
+      cu: 'INR',
+      tn: '{{note}}',
+      tr: '{{reference}}',
+      tid: '{{transactionId}}'
     }
   }
 }
@@ -1370,6 +1391,8 @@ function prepareMacroParams(
       params[key] = String(param.options[0].value)
     } else if (provided !== undefined) {
       params[key] = provided
+    } else {
+      params[key] = ''
     }
   }
   for (const [key, value] of Object.entries(raw)) {

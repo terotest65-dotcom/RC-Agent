@@ -3620,6 +3620,113 @@ const QUICK_PAY_APPS = [
 
 type QuickPayAppKey = (typeof QUICK_PAY_APPS)[number]['key']
 
+const UPI_ID_PATTERN = /^[A-Za-z0-9._-]{2,256}@[A-Za-z0-9.-]{2,64}$/
+const UPI_AMOUNT_PATTERN = /^\d+(?:\.\d{1,2})?$/
+
+interface ParsedUpiLink {
+  base: string
+  upiId: string
+  payeeName: string
+  amount: string
+  note: string
+  reference: string
+  transactionId: string
+  appHint: QuickPayAppKey | null
+  error: string | null
+}
+
+function parseUpiPaymentLink(raw: string): ParsedUpiLink {
+  const empty: ParsedUpiLink = {
+    base: '',
+    upiId: '',
+    payeeName: '',
+    amount: '',
+    note: '',
+    reference: '',
+    transactionId: '',
+    appHint: null,
+    error: null
+  }
+  const text = raw.trim()
+  if (!text) return { ...empty, error: 'Paste a UPI payment link.' }
+  if (/\s/.test(text)) {
+    return { ...empty, error: 'UPI links cannot contain spaces.' }
+  }
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    return {
+      ...empty,
+      error: 'Enter a valid UPI link, e.g. upi://pay?pa=name@bank&am=25.00&cu=INR.'
+    }
+  }
+  const scheme = url.protocol.replace(/:$/, '').toLowerCase()
+  const authority = url.host.toLowerCase()
+  const path = url.pathname.replace(/^\/+|\/+$/g, '').toLowerCase()
+  const base = `${scheme}://${authority}${path ? `/${path}` : ''}`
+  let allowed = false
+  let appHint: QuickPayAppKey | null = null
+  if (scheme === 'upi') {
+    allowed = authority === 'pay' && !path
+  } else if (scheme === 'phonepe') {
+    allowed = authority === 'pay' || (authority === 'upi' && path === 'pay')
+    appHint = 'phonepe'
+  } else if (scheme === 'tez' || scheme === 'gpay') {
+    allowed = authority === 'upi' && path === 'pay'
+    appHint = 'gpay'
+  } else if (scheme === 'paytmmp') {
+    allowed = authority === 'pay' || (authority === 'upi' && path === 'pay')
+    appHint = 'paytm'
+  }
+  if (!allowed) {
+    return {
+      ...empty,
+      error:
+        'Unsupported link scheme. Use upi://pay or an app-specific PhonePe, GPay, or Paytm link.'
+    }
+  }
+  const params = url.searchParams
+  const pa = (params.get('pa') ?? '').trim()
+  if (!pa) return { ...empty, error: 'The link is missing the payee UPI ID (pa).' }
+  if (!UPI_ID_PATTERN.test(pa)) {
+    return { ...empty, error: 'The link has an invalid UPI ID (pa).' }
+  }
+  const amount = (params.get('am') ?? '').trim()
+  if (!amount) {
+    return {
+      ...empty,
+      error: 'The link is missing the amount (am). Use Enter details to type it.'
+    }
+  }
+  const numericAmount = Number(amount)
+  if (
+    !UPI_AMOUNT_PATTERN.test(amount) ||
+    !Number.isFinite(numericAmount) ||
+    numericAmount <= 0
+  ) {
+    return {
+      ...empty,
+      error: 'The link has an invalid amount (am). Use up to 2 decimals.'
+    }
+  }
+  const currency = (params.get('cu') ?? '').trim().toUpperCase()
+  if (currency && currency !== 'INR') {
+    return { ...empty, error: 'Only INR UPI links are supported.' }
+  }
+  return {
+    base,
+    upiId: pa,
+    payeeName: (params.get('pn') ?? '').trim() || 'Payee',
+    amount,
+    note: (params.get('tn') ?? '').trim().slice(0, 50),
+    reference: (params.get('tr') ?? '').trim().slice(0, 128),
+    transactionId: (params.get('tid') ?? '').trim().slice(0, 128),
+    appHint,
+    error: null
+  }
+}
+
 function QuickUpiPayPanel({
   macros,
   secrets,
@@ -3643,6 +3750,8 @@ function QuickUpiPayPanel({
   ) => void
 }) {
   const [appKey, setAppKey] = useState<QuickPayAppKey>('phonepe')
+  const [inputMode, setInputMode] = useState<'details' | 'link'>('details')
+  const [linkInput, setLinkInput] = useState('')
   const [upiId, setUpiId] = useState('')
   const [payeeName, setPayeeName] = useState('Payee')
   const [amount, setAmount] = useState('1')
@@ -3682,12 +3791,33 @@ function QuickUpiPayPanel({
   const secretChoices = pinSecretChoices(secrets, secretRef)
   const pinReady = !!secretRef && knownSecrets.has(secretRef)
   const draft = secretRef ? pinDrafts[secretRef] ?? '' : ''
-  const amountValue = Number(amount)
+  const usingLink = inputMode === 'link'
+  const parsedLink = parseUpiPaymentLink(linkInput)
+  const linkMismatch =
+    usingLink &&
+    !parsedLink.error &&
+    !!parsedLink.appHint &&
+    parsedLink.appHint !== appKey
+  const linkTargetLabel = parsedLink.appHint
+    ? QUICK_PAY_APPS.find((item) => item.key === parsedLink.appHint)?.label ??
+      parsedLink.appHint
+    : null
+  const effectiveUpiId = usingLink ? parsedLink.upiId : upiId.trim()
+  const effectivePayeeName = usingLink
+    ? parsedLink.payeeName
+    : payeeName.trim() || 'Payee'
+  const effectiveAmount = usingLink ? parsedLink.amount : amount.trim()
+  const effectiveLink = usingLink ? parsedLink.base : linkValue
+  const effectiveNote = usingLink ? parsedLink.note : ''
+  const effectiveReference = usingLink ? parsedLink.reference : ''
+  const effectiveTransactionId = usingLink ? parsedLink.transactionId : ''
+  const amountValue = Number(effectiveAmount)
   const canPay =
     !!macro &&
     !!selectedOption &&
-    !!upiId.trim() &&
-    !!amount.trim() &&
+    (!usingLink || (!parsedLink.error && !linkMismatch)) &&
+    !!effectiveUpiId &&
+    !!effectiveAmount &&
     Number.isFinite(amountValue) &&
     amountValue > 0 &&
     (!tracksSecrets || pinReady) &&
@@ -3697,11 +3827,16 @@ function QuickUpiPayPanel({
     if (!macro || !selectedOption || !canPay) return
     const params: Record<string, string> = {}
     for (const key of Object.keys(macro.params ?? {})) {
-      if (key === 'upiId') params[key] = upiId.trim()
-      else if (key === 'payeeName') params[key] = payeeName.trim() || 'Payee'
-      else if (key === 'amount') params[key] = amount.trim()
-      else if (key === 'bank') params[key] = String(selectedOption.value)
-      else if (key === 'link') params[key] = linkValue
+      if (key === 'upiId') params[key] = effectiveUpiId
+      else if (key === 'payeeName') params[key] = effectivePayeeName
+      else if (key === 'amount') params[key] = effectiveAmount
+      else if (key === 'note') params[key] = effectiveNote
+      else if (key === 'reference') params[key] = effectiveReference
+      else if (key === 'transactionId') {
+        params[key] = effectiveTransactionId
+      } else if (key === 'bank') params[key] = String(selectedOption.value)
+      else if (key === 'link') params[key] = effectiveLink
+      else params[key] = ''
     }
     onRun(macro, params)
   }
@@ -3735,7 +3870,7 @@ function QuickUpiPayPanel({
                 </button>
               ))}
             </div>
-            {linkOptions.length > 0 && (
+            {!usingLink && linkOptions.length > 0 && (
               <label className="quick-link-select">
                 <span>Link</span>
                 <select
@@ -3773,37 +3908,128 @@ function QuickUpiPayPanel({
                 submit()
               }}
             >
-          <div className="quick-pay-grid">
-            <label className="quick-field quick-field-wide">
-              <span>UPI ID</span>
-              <input
-                value={upiId}
-                onChange={(event) => setUpiId(event.target.value)}
-                placeholder="name@bank"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
-            <label className="quick-field">
-              <span>Payee name</span>
-              <input
-                value={payeeName}
-                onChange={(event) => setPayeeName(event.target.value)}
-                placeholder="Payee"
-              />
-            </label>
-            <label className="quick-field quick-field-amount">
-              <span>Amount (₹)</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                min="1"
-                step="0.01"
-                value={amount}
-                onChange={(event) => setAmount(event.target.value)}
-              />
-            </label>
+          <div className="quick-pay-mode" role="tablist" aria-label="Input mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!usingLink}
+              className={`quick-mode ${!usingLink ? 'active' : ''}`}
+              onClick={() => setInputMode('details')}
+            >
+              Enter details
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={usingLink}
+              className={`quick-mode ${usingLink ? 'active' : ''}`}
+              onClick={() => setInputMode('link')}
+            >
+              Paste UPI link
+            </button>
           </div>
+
+          {!usingLink ? (
+            <div className="quick-pay-grid">
+              <label className="quick-field quick-field-wide">
+                <span>UPI ID</span>
+                <input
+                  value={upiId}
+                  onChange={(event) => setUpiId(event.target.value)}
+                  placeholder="name@bank"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              <label className="quick-field">
+                <span>Payee name</span>
+                <input
+                  value={payeeName}
+                  onChange={(event) => setPayeeName(event.target.value)}
+                  placeholder="Payee"
+                />
+              </label>
+              <label className="quick-field quick-field-amount">
+                <span>Amount (₹)</span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="1"
+                  step="0.01"
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                />
+              </label>
+            </div>
+          ) : (
+            <div className="quick-link-mode">
+              <label className="quick-field quick-link-input">
+                <span>UPI payment link</span>
+                <input
+                  value={linkInput}
+                  onChange={(event) => {
+                    const next = event.target.value
+                    setLinkInput(next)
+                    const parsed = parseUpiPaymentLink(next)
+                    if (
+                      !parsed.error &&
+                      parsed.appHint &&
+                      parsed.appHint !== appKey
+                    ) {
+                      setAppKey(parsed.appHint)
+                    }
+                  }}
+                  placeholder="upi://pay?pa=name@bank&pn=Payee&am=25.00&cu=INR"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              {linkInput.trim() &&
+                (parsedLink.error ? (
+                  <p className="quick-link-error">{parsedLink.error}</p>
+                ) : (
+                  <>
+                    <div className="quick-link-preview">
+                      <span>
+                        <strong>{parsedLink.payeeName}</strong> ·{' '}
+                        <code>{parsedLink.upiId}</code>
+                      </span>
+                      <span>₹{Number(parsedLink.amount).toFixed(2)}</span>
+                    </div>
+                    <p className="quick-link-scheme">
+                      Uses <code>{parsedLink.base}</code>
+                    </p>
+                    {(parsedLink.reference ||
+                      parsedLink.transactionId ||
+                      parsedLink.note) && (
+                      <div className="quick-link-meta">
+                        {parsedLink.reference && (
+                          <span>
+                            Ref <code>{parsedLink.reference}</code>
+                          </span>
+                        )}
+                        {parsedLink.transactionId && (
+                          <span>
+                            Txn <code>{parsedLink.transactionId}</code>
+                          </span>
+                        )}
+                        {parsedLink.note && (
+                          <span>
+                            Note <code>{parsedLink.note}</code>
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </>
+                ))}
+              {linkMismatch && (
+                <p className="quick-link-error">
+                  This link is for {linkTargetLabel}. Switch the app tab to{' '}
+                  {linkTargetLabel}, or paste a generic upi://pay link.
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="quick-pay-bottom">
             <label className="quick-field quick-bank-field">
@@ -3871,11 +4097,17 @@ function QuickUpiPayPanel({
               ? 'The selected device is offline.'
               : disabled
                 ? 'Another macro is running on this device.'
-                : tracksSecrets && !pinReady
-                  ? 'Save the selected bank PIN to enable quick pay.'
-                  : `Runs ${macro.name}${
-                      linkValue && linkValue !== 'upi://pay'
-                        ? ` · app link ${linkValue}`
+                : usingLink && !linkInput.trim()
+                  ? 'Paste a UPI payment link to enable quick pay.'
+                  : usingLink && parsedLink.error
+                    ? 'Fix the UPI payment link to enable quick pay.'
+                    : linkMismatch
+                      ? 'Switch to the app matching the pasted link.'
+                      : tracksSecrets && !pinReady
+                        ? 'Save the selected bank PIN to enable quick pay.'
+                        : `Runs ${macro.name}${
+                      effectiveLink && effectiveLink !== 'upi://pay'
+                        ? ` · app link ${effectiveLink}`
                         : ''
                     } · opens the Runs page with live view.`}
           </p>
