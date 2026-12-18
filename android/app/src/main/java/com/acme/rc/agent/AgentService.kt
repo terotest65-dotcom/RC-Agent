@@ -1315,7 +1315,7 @@ class AgentService : Service() {
                     ?: return StepResult("failed", "appUnlock requires package")
                 val result = service.unlockApp(pkg)
                 if (!result.ok) return StepResult("failed", result.detail)
-                delay(800)
+                delay(if (result.detail.orEmpty().startsWith("No app-lock")) 120 else 800)
             }
             "waitFor" -> {
                 val selector = step.selector
@@ -1651,6 +1651,7 @@ class AgentService : Service() {
             ),
             focused = if (json.has("focused")) json.optBoolean("focused") else null,
             editable = if (json.has("editable")) json.optBoolean("editable") else null,
+            clickable = if (json.has("clickable")) json.optBoolean("clickable") else null,
             className = json.optString("className").takeIf { it.isNotBlank() },
             index = indexText?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
             ignoreCase = json.optBoolean("ignoreCase", false)

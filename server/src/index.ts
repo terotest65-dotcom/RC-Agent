@@ -42,7 +42,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 27
+const BUILTIN_VERSION = 29
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -237,6 +237,16 @@ const PAYMENT_SUCCESS_SELECTORS = [
   { contains: 'transaction', ignoreCase: true },
   { contains: 'sent', ignoreCase: true },
   { contains: 'done', ignoreCase: true }
+]
+
+const UPI_PAY_BUTTON_SELECTORS = [
+  { text: 'PAY', ignoreCase: true, clickable: true },
+  { desc: 'PAY', ignoreCase: true, clickable: true },
+  { contains: 'Pay ₹', ignoreCase: true, clickable: true },
+  { contains: 'Pay Securely', ignoreCase: true, clickable: true },
+  { contains: 'Proceed to Pay', ignoreCase: true, clickable: true },
+  { contains: 'Pay Now', ignoreCase: true, clickable: true },
+  { contains: 'Pay', ignoreCase: true, clickable: true }
 ]
 
 const BUILTIN_MACROS: Macro[] = [
@@ -884,7 +894,6 @@ const BUILTIN_MACROS: Macro[] = [
       { op: 'deviceUnlock' },
       upiOpenStep('com.phonepe.app'),
       { op: 'waitForIdle' },
-      { op: 'appUnlock', package: 'com.phonepe.app' },
       { op: 'tapIfExists', selector: { contains: 'Skip', ignoreCase: true } },
       { op: 'tapIfExists', selector: { contains: 'Later', ignoreCase: true } },
       { op: 'tapIfExists', selector: { contains: 'Not now', ignoreCase: true } },
@@ -898,46 +907,35 @@ const BUILTIN_MACROS: Macro[] = [
       {
         op: 'waitForFirst',
         selectors: [
-          { text: 'PAY', ignoreCase: true },
-          { desc: 'PAY', ignoreCase: true },
-          { contains: 'Pay ₹', ignoreCase: true },
+          ...UPI_PAY_BUTTON_SELECTORS,
           { contains: 'UPI PIN', ignoreCase: true },
           { contains: 'Enter UPI PIN', ignoreCase: true }
         ],
         timeoutMs: 20000
       },
       {
-        op: 'tapRelative',
-        selector: { text: 'PAY', ignoreCase: true },
-        relativeX: -0.22,
-        relativeY: 0,
-        when: { param: 'bank', notEquals: '1' }
-      },
-      {
-        op: 'waitFor',
-        selector: { contains: 'Transfer from' },
-        timeoutMs: 8000,
-        when: { param: 'bank', notEquals: '1' }
-      },
-      {
         op: 'tap',
-        selector: { contains: ' - ', index: '{{bank}}' },
+        selector: {
+          contains: 'Bank',
+          ignoreCase: true,
+          clickable: true,
+          index: '{{bank}}'
+        },
         when: { param: 'bank', notEquals: '1' }
       },
       {
-        op: 'tap',
-        selector: { contains: 'CONTINUE', ignoreCase: true },
-        when: { param: 'bank', notEquals: '1' }
+        op: 'tapFirst',
+        selectors: UPI_PAY_BUTTON_SELECTORS,
+        timeoutMs: 2500,
+        optional: true
       },
-      {
-        op: 'waitFor',
-        selector: { text: 'PAY', ignoreCase: true },
-        timeoutMs: 8000,
-        when: { param: 'bank', notEquals: '1' }
-      },
-      { op: 'tapIfExists', selector: { text: 'PAY', ignoreCase: true } },
       { op: 'appUnlock', package: 'com.phonepe.app' },
-      { op: 'tapIfExists', selector: { text: 'PAY', ignoreCase: true } },
+      {
+        op: 'tapFirst',
+        selectors: UPI_PAY_BUTTON_SELECTORS,
+        timeoutMs: 900,
+        optional: true
+      },
       {
         op: 'enterPin',
         secretRef: '{{bank.secretRef}}',
@@ -963,15 +961,11 @@ const BUILTIN_MACROS: Macro[] = [
       { op: 'deviceUnlock' },
       upiOpenStep('com.google.android.apps.nbu.paisa.user'),
       { op: 'waitForIdle' },
-      { op: 'appUnlock', package: 'com.google.android.apps.nbu.paisa.user' },
       { op: 'tapIfExists', selector: { contains: 'Skip', ignoreCase: true } },
       {
         op: 'waitForFirst',
         selectors: [
-          { text: 'Pay', ignoreCase: true },
-          { contains: 'Pay ₹', ignoreCase: true },
-          { desc: 'Pay', ignoreCase: true },
-          { descContains: 'Pay', ignoreCase: true },
+          ...UPI_PAY_BUTTON_SELECTORS,
           { contains: 'UPI PIN', ignoreCase: true },
           { contains: 'Enter UPI PIN', ignoreCase: true }
         ],
@@ -979,11 +973,19 @@ const BUILTIN_MACROS: Macro[] = [
       },
       { op: 'tapIfExists', selector: { contains: 'Proceed', ignoreCase: true } },
       { op: 'tapIfExists', selector: { contains: 'Next', ignoreCase: true } },
-      { op: 'tapIfExists', selector: { desc: 'Pay', ignoreCase: true } },
-      { op: 'tapIfExists', selector: { text: 'Pay', ignoreCase: true } },
+      {
+        op: 'tapFirst',
+        selectors: UPI_PAY_BUTTON_SELECTORS,
+        timeoutMs: 2000,
+        optional: true
+      },
       { op: 'appUnlock', package: 'com.google.android.apps.nbu.paisa.user' },
-      { op: 'tapIfExists', selector: { desc: 'Pay', ignoreCase: true } },
-      { op: 'tapIfExists', selector: { text: 'Pay', ignoreCase: true } },
+      {
+        op: 'tapFirst',
+        selectors: UPI_PAY_BUTTON_SELECTORS,
+        timeoutMs: 900,
+        optional: true
+      },
       {
         op: 'enterPin',
         secretRef: '{{bank.secretRef}}',
@@ -1008,14 +1010,11 @@ const BUILTIN_MACROS: Macro[] = [
       { op: 'deviceUnlock' },
       upiOpenStep('net.one97.paytm'),
       { op: 'waitForIdle' },
-      { op: 'appUnlock', package: 'net.one97.paytm' },
       { op: 'tapIfExists', selector: { contains: 'Skip', ignoreCase: true } },
       {
         op: 'waitForFirst',
         selectors: [
-          { contains: 'Pay Securely', ignoreCase: true },
-          { text: 'Pay', ignoreCase: true },
-          { contains: 'Pay ₹', ignoreCase: true },
+          ...UPI_PAY_BUTTON_SELECTORS,
           { contains: 'UPI PIN', ignoreCase: true },
           { contains: 'Enter UPI PIN', ignoreCase: true }
         ],
@@ -1026,11 +1025,19 @@ const BUILTIN_MACROS: Macro[] = [
         selector: { contains: 'Bank -', ignoreCase: true, index: '{{bank}}' },
         when: { param: 'bank', notEquals: '1' }
       },
-      { op: 'tapIfExists', selector: { contains: 'Pay Securely' } },
-      { op: 'tapIfExists', selector: { text: 'Pay', ignoreCase: true } },
+      {
+        op: 'tapFirst',
+        selectors: UPI_PAY_BUTTON_SELECTORS,
+        timeoutMs: 2500,
+        optional: true
+      },
       { op: 'appUnlock', package: 'net.one97.paytm' },
-      { op: 'tapIfExists', selector: { contains: 'Pay Securely' } },
-      { op: 'tapIfExists', selector: { text: 'Pay', ignoreCase: true } },
+      {
+        op: 'tapFirst',
+        selectors: UPI_PAY_BUTTON_SELECTORS,
+        timeoutMs: 900,
+        optional: true
+      },
       {
         op: 'enterPin',
         secretRef: '{{bank.secretRef}}',

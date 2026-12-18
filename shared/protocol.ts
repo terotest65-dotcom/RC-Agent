@@ -227,6 +227,8 @@ export interface Selector {
   hintContains?: string
   focused?: boolean
   editable?: boolean
+  /** Match nodes that are clickable, or lie inside a clickable parent. */
+  clickable?: boolean
   className?: string
   /** Pick the Nth match in tree order, 1-based. Defaults to the first. */
   index?: number | string

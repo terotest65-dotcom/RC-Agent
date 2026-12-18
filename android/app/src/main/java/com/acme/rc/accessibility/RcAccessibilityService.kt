@@ -1708,6 +1708,12 @@ class RcAccessibilityService : AccessibilityService() {
     suspend fun unlockApp(targetPackage: String? = null): PinUnlockResult =
         withContext(Dispatchers.Default) {
             val target = targetPackage?.takeIf { it.isNotBlank() } ?: currentPackage
+            if (isUpiPinPaymentScreen()) {
+                return@withContext PinUnlockResult(
+                    true,
+                    "No app-lock screen is showing"
+                )
+            }
             if (target != null) {
                 // The app may still be transitioning from the launcher, or a
                 // permission dialog may be on top. Wait briefly, then treat a
@@ -1719,7 +1725,13 @@ class RcAccessibilityService : AccessibilityService() {
                 ) {
                     delay(150)
                 }
-                delay(1_200)
+                delay(800)
+                if (isUpiPinPaymentScreen()) {
+                    return@withContext PinUnlockResult(
+                        true,
+                        "No app-lock screen is showing"
+                    )
+                }
                 var unlockAgain = findUnlockAgainOption()
                 if (unlockAgain == null &&
                     !hasAppLockScreen() &&
@@ -1727,7 +1739,7 @@ class RcAccessibilityService : AccessibilityService() {
                 ) {
                     // A dismissed app lock sometimes shows a delayed "Unlock
                     // app" prompt after the app content has drawn.
-                    delay(600)
+                    delay(400)
                     unlockAgain = findUnlockAgainOption()
                     if (unlockAgain == null &&
                         !hasAppLockScreen() &&
@@ -2087,6 +2099,37 @@ class RcAccessibilityService : AccessibilityService() {
             if (containsAnyLabel(root, terms, 0)) return true
         }
         return false
+    }
+
+    /**
+     * The UPI PIN entry screen belongs to the payment flow, not an app lock.
+     * Its activity name varies by app/version, so also recognize the payment
+     * PIN title alongside a digit keypad unless the activity is a lock screen.
+     */
+    private fun isUpiPinPaymentScreen(): Boolean {
+        val activity = currentActivity.orEmpty()
+        if (activity.contains("GetCredential", ignoreCase = true) ||
+            activity.contains("pinactivitycomponent", ignoreCase = true)
+        ) {
+            return true
+        }
+        if (activity.contains("LockActivity", ignoreCase = true) ||
+            activity.contains("AppLock", ignoreCase = true) ||
+            activity.contains("LockScreen", ignoreCase = true) ||
+            activity.contains("ConfirmDeviceCredential", ignoreCase = true) ||
+            activity.contains("Bouncer", ignoreCase = true)
+        ) {
+            return false
+        }
+        val terms = listOf("upi pin", "enter upi pin")
+        var hasUpiPinTitle = false
+        for (root in orderedWindowRoots()) {
+            if (containsAnyLabel(root, terms, 0)) {
+                hasUpiPinTitle = true
+                break
+            }
+        }
+        return hasUpiPinTitle && scanKeypad().digits.size >= 10
     }
 
     private fun findBiometricPrompt(): Boolean {
@@ -2792,10 +2835,15 @@ class RcAccessibilityService : AccessibilityService() {
             !selector.contains.isNullOrBlank() || !selector.desc.isNullOrBlank() ||
             !selector.descContains.isNullOrBlank() || !selector.hint.isNullOrBlank() ||
             !selector.hintContains.isNullOrBlank() || selector.focused != null ||
-            selector.editable != null || !selector.className.isNullOrBlank()
+            selector.editable != null || selector.clickable != null ||
+            !selector.className.isNullOrBlank()
         if (!hasAny) return false
         if (selector.focused != null && node.isFocused != selector.focused) return false
         if (selector.editable != null && node.isEditable != selector.editable) return false
+        if (selector.clickable != null) {
+            val clickable = node.isClickable || findClickableAncestor(node) != null
+            if (clickable != selector.clickable) return false
+        }
         if (!selector.viewId.isNullOrBlank() &&
             node.viewIdResourceName != selector.viewId
         ) return false
