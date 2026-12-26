@@ -42,7 +42,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 30
+const BUILTIN_VERSION = 31
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -504,38 +504,43 @@ const BUILTIN_MACROS: Macro[] = [
         timeoutMs: 8000
       },
       {
-        op: 'tapRelative',
-        selector: { contains: 'Pay', ignoreCase: true, clickable: true },
-        relativeX: -0.22,
-        relativeY: 0,
-        when: { param: 'bank', notEquals: '1' }
-      },
-      {
-        op: 'waitFor',
-        selector: { contains: 'Transfer from' },
-        timeoutMs: 8000,
-        when: { param: 'bank', notEquals: '1' }
-      },
-      {
-        op: 'tap',
-        selector: { contains: ' - ', index: '{{bank}}' },
-        when: { param: 'bank', notEquals: '1' }
-      },
-      {
-        op: 'tap',
-        selector: { contains: 'CONTINUE', ignoreCase: true },
-        when: { param: 'bank', notEquals: '1' }
+        op: 'tapFirst',
+        selectors: UPI_PAY_BUTTON_SELECTORS,
+        timeoutMs: 5000
       },
       {
         op: 'waitForFirst',
-        selectors: UPI_PAY_BUTTON_SELECTORS,
-        timeoutMs: 8000,
+        selectors: [
+          { contains: 'Total Payable', ignoreCase: true },
+          { contains: 'Recommended', ignoreCase: true },
+          { contains: 'Transfer from', ignoreCase: true },
+          { contains: 'Bank Account', ignoreCase: true },
+          { contains: 'UPI PIN', ignoreCase: true },
+          { contains: 'Enter UPI PIN', ignoreCase: true }
+        ],
+        timeoutMs: 6000,
+        optional: true
+      },
+      {
+        op: 'tapIfExists',
+        selector: {
+          contains: 'Bank',
+          ignoreCase: true,
+          clickable: true,
+          index: '{{bank}}'
+        },
+        when: { param: 'bank', notEquals: '1' }
+      },
+      {
+        op: 'tapIfExists',
+        selector: { contains: 'CONTINUE', ignoreCase: true },
         when: { param: 'bank', notEquals: '1' }
       },
       {
         op: 'tapFirst',
         selectors: UPI_PAY_BUTTON_SELECTORS,
-        timeoutMs: 5000
+        timeoutMs: 1200,
+        optional: true
       },
       {
         op: 'enterPin',
