@@ -42,7 +42,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 31
+const BUILTIN_VERSION = 32
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -243,10 +243,18 @@ const UPI_PAY_BUTTON_SELECTORS = [
   { text: 'PAY', ignoreCase: true, clickable: true },
   { desc: 'PAY', ignoreCase: true, clickable: true },
   { contains: 'Pay ₹', ignoreCase: true, clickable: true },
+  { contains: 'Pay Rs', ignoreCase: true, clickable: true },
+  { descContains: 'Pay ₹', ignoreCase: true, clickable: true },
+  { descContains: 'Pay Rs', ignoreCase: true, clickable: true },
   { contains: 'Pay Securely', ignoreCase: true, clickable: true },
   { contains: 'Proceed to Pay', ignoreCase: true, clickable: true },
   { contains: 'Pay Now', ignoreCase: true, clickable: true },
-  { contains: 'Pay', ignoreCase: true, clickable: true }
+  { contains: 'Pay', ignoreCase: true, clickable: true },
+  { descContains: 'Pay', ignoreCase: true, clickable: true },
+  { contains: 'Pay ₹', ignoreCase: true },
+  { contains: 'Pay Rs', ignoreCase: true },
+  { descContains: 'Pay ₹', ignoreCase: true },
+  { descContains: 'Pay Rs', ignoreCase: true }
 ]
 
 const BUILTIN_MACROS: Macro[] = [
@@ -539,7 +547,7 @@ const BUILTIN_MACROS: Macro[] = [
       {
         op: 'tapFirst',
         selectors: UPI_PAY_BUTTON_SELECTORS,
-        timeoutMs: 1200,
+        timeoutMs: 2500,
         optional: true
       },
       {

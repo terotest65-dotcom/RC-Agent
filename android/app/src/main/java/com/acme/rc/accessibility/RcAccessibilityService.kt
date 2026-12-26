@@ -2696,9 +2696,29 @@ class RcAccessibilityService : AccessibilityService() {
     fun exists(selector: Selector): Boolean = findNode(selector) != null
 
     fun findNode(selector: Selector): AccessibilityNodeInfo? {
-        val root = activeRoot() ?: return null
-        val remaining = intArrayOf((selector.index - 1).coerceAtLeast(0))
-        return search(root, selector, 0, remaining)
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        activeRoot()?.let { roots += it }
+        try {
+            windows
+                .filter { it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                .sortedByDescending { it.isFocused }
+                .forEach { window ->
+                    val root = try {
+                        window.root
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (root != null) roots += root
+                }
+        } catch (_: Throwable) {
+            // Keep the active window if the window list is unavailable.
+        }
+        if (roots.isEmpty()) return null
+        for (root in roots) {
+            val remaining = intArrayOf((selector.index - 1).coerceAtLeast(0))
+            search(root, selector, 0, remaining)?.let { return it }
+        }
+        return null
     }
 
     fun tapSelector(selector: Selector): Boolean {
