@@ -42,7 +42,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 29
+const BUILTIN_VERSION = 30
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -490,7 +490,7 @@ const BUILTIN_MACROS: Macro[] = [
         selectors: [
           { hintContains: 'Amount', ignoreCase: true },
           { contains: 'Enter amount', ignoreCase: true },
-          { text: 'PAY', ignoreCase: true }
+          ...UPI_PAY_BUTTON_SELECTORS
         ],
         timeoutMs: 12000
       },
@@ -499,13 +499,13 @@ const BUILTIN_MACROS: Macro[] = [
       { op: 'tapIfExists', selector: { editable: true } },
       { op: 'enterDigits', text: '{{amount}}', pinMethod: 'click' },
       {
-        op: 'waitFor',
-        selector: { text: 'PAY', ignoreCase: true },
+        op: 'waitForFirst',
+        selectors: UPI_PAY_BUTTON_SELECTORS,
         timeoutMs: 8000
       },
       {
         op: 'tapRelative',
-        selector: { text: 'PAY', ignoreCase: true },
+        selector: { contains: 'Pay', ignoreCase: true, clickable: true },
         relativeX: -0.22,
         relativeY: 0,
         when: { param: 'bank', notEquals: '1' }
@@ -527,12 +527,16 @@ const BUILTIN_MACROS: Macro[] = [
         when: { param: 'bank', notEquals: '1' }
       },
       {
-        op: 'waitFor',
-        selector: { text: 'PAY', ignoreCase: true },
+        op: 'waitForFirst',
+        selectors: UPI_PAY_BUTTON_SELECTORS,
         timeoutMs: 8000,
         when: { param: 'bank', notEquals: '1' }
       },
-      { op: 'tap', selector: { text: 'PAY', ignoreCase: true } },
+      {
+        op: 'tapFirst',
+        selectors: UPI_PAY_BUTTON_SELECTORS,
+        timeoutMs: 5000
+      },
       {
         op: 'enterPin',
         secretRef: '{{bank.secretRef}}',
