@@ -1652,6 +1652,10 @@ class AgentService : Service() {
             focused = if (json.has("focused")) json.optBoolean("focused") else null,
             editable = if (json.has("editable")) json.optBoolean("editable") else null,
             clickable = if (json.has("clickable")) json.optBoolean("clickable") else null,
+            notContains = resolve(
+                json.optString("notContains").takeIf { it.isNotBlank() },
+                params
+            ),
             className = json.optString("className").takeIf { it.isNotBlank() },
             index = indexText?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
             ignoreCase = json.optBoolean("ignoreCase", false)

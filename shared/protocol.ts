@@ -229,6 +229,8 @@ export interface Selector {
   editable?: boolean
   /** Match nodes that are clickable, or lie inside a clickable parent. */
   clickable?: boolean
+  /** Reject nodes whose visible text contains this value. */
+  notContains?: string
   className?: string
   /** Pick the Nth match in tree order, 1-based. Defaults to the first. */
   index?: number | string

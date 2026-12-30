@@ -95,6 +95,7 @@ data class Selector(
     val focused: Boolean? = null,
     val editable: Boolean? = null,
     val clickable: Boolean? = null,
+    val notContains: String? = null,
     val className: String? = null,
     /** Pick the Nth match in tree order, 1-based. Defaults to the first. */
     val index: Int = 1,

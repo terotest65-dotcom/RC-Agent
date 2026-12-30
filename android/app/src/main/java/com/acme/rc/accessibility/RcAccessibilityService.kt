@@ -2856,6 +2856,7 @@ class RcAccessibilityService : AccessibilityService() {
             !selector.descContains.isNullOrBlank() || !selector.hint.isNullOrBlank() ||
             !selector.hintContains.isNullOrBlank() || selector.focused != null ||
             selector.editable != null || selector.clickable != null ||
+            !selector.notContains.isNullOrBlank() ||
             !selector.className.isNullOrBlank()
         if (!hasAny) return false
         if (selector.focused != null && node.isFocused != selector.focused) return false
@@ -2875,6 +2876,9 @@ class RcAccessibilityService : AccessibilityService() {
         ) return false
         if (!selector.contains.isNullOrBlank() &&
             !text.contains(fold(normalize(selector.contains)))
+        ) return false
+        if (!selector.notContains.isNullOrBlank() &&
+            text.contains(fold(normalize(selector.notContains)))
         ) return false
         val description = fold(normalize(node.contentDescription?.toString()))
         if (!selector.desc.isNullOrBlank() &&
