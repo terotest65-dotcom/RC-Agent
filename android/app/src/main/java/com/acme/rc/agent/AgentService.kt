@@ -1398,7 +1398,8 @@ class AgentService : Service() {
                 delay(600)
             }
             "tapRelative" -> {
-                val selector = step.selector
+                val selector = step.selectors?.firstOrNull { service.exists(it) }
+                    ?: step.selector
                     ?: return StepResult("failed", "tapRelative requires selector")
                 if (!service.tapRelative(selector, step.relativeX, step.relativeY)) {
                     return StepResult("failed", "relative tap failed")

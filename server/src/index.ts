@@ -42,7 +42,7 @@ const WEB_DIST = process.env.WEB_DIST ?? join(here, '../../web/dist')
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data')
 const MACROS_FILE = join(DATA_DIR, 'macros.json')
 const MACROS_SEED_FILE = join(DATA_DIR, 'macros.seed')
-const BUILTIN_VERSION = 33
+const BUILTIN_VERSION = 34
 const SECRETS_FILE = join(DATA_DIR, 'secrets.json')
 const PORT = Number(process.env.PORT ?? 8787)
 const IS_PRODUCTION = process.env.NODE_ENV === 'production'
@@ -237,6 +237,17 @@ const PAYMENT_SUCCESS_SELECTORS = [
   { contains: 'transaction', ignoreCase: true },
   { contains: 'sent', ignoreCase: true },
   { contains: 'done', ignoreCase: true }
+]
+
+const SHEET_PAY_BUTTON_SELECTORS = [
+  { contains: 'Pay ₹', ignoreCase: true, clickable: true },
+  { contains: 'Pay Rs', ignoreCase: true, clickable: true },
+  { descContains: 'Pay ₹', ignoreCase: true, clickable: true },
+  { descContains: 'Pay Rs', ignoreCase: true, clickable: true },
+  { contains: 'Pay ₹', ignoreCase: true },
+  { contains: 'Pay Rs', ignoreCase: true },
+  { descContains: 'Pay ₹', ignoreCase: true },
+  { descContains: 'Pay Rs', ignoreCase: true }
 ]
 
 const UPI_PAY_BUTTON_SELECTORS = [
@@ -514,6 +525,11 @@ const BUILTIN_MACROS: Macro[] = [
       {
         op: 'tapRelative',
         selector: { text: 'PAY', ignoreCase: true, clickable: true },
+        selectors: [
+          { text: 'PAY', ignoreCase: true, clickable: true },
+          { contains: 'Proceed to Pay', ignoreCase: true, clickable: true },
+          { contains: 'Pay ₹', ignoreCase: true, clickable: true }
+        ],
         relativeX: -0.22,
         relativeY: 0,
         when: { param: 'bank', notEquals: '1' }
@@ -559,14 +575,27 @@ const BUILTIN_MACROS: Macro[] = [
         optional: true
       },
       {
-        op: 'tapIfExists',
-        selector: {
-          contains: 'Bank',
-          notContains: 'Bank Account',
-          ignoreCase: true,
-          clickable: true,
-          index: '{{bank}}'
-        },
+        op: 'tapFirst',
+        selectors: [
+          {
+            contains: 'Bank',
+            notContains: 'Bank Account',
+            ignoreCase: true,
+            clickable: true,
+            index: '{{bank}}'
+          },
+          {
+            className: 'android.widget.RadioButton',
+            clickable: true,
+            index: '{{bank}}'
+          },
+          {
+            className: 'android.widget.RadioButton',
+            index: '{{bank}}'
+          }
+        ],
+        timeoutMs: 2500,
+        optional: true,
         when: { param: 'bank', notEquals: '1' }
       },
       {
@@ -576,7 +605,7 @@ const BUILTIN_MACROS: Macro[] = [
       },
       {
         op: 'tapFirst',
-        selectors: UPI_PAY_BUTTON_SELECTORS,
+        selectors: SHEET_PAY_BUTTON_SELECTORS,
         timeoutMs: 2500,
         optional: true
       },
@@ -961,14 +990,26 @@ const BUILTIN_MACROS: Macro[] = [
         timeoutMs: 20000
       },
       {
-        op: 'tap',
-        selector: {
-          contains: 'Bank',
-          notContains: 'Bank Account',
-          ignoreCase: true,
-          clickable: true,
-          index: '{{bank}}'
-        },
+        op: 'tapFirst',
+        selectors: [
+          {
+            contains: 'Bank',
+            notContains: 'Bank Account',
+            ignoreCase: true,
+            clickable: true,
+            index: '{{bank}}'
+          },
+          {
+            className: 'android.widget.RadioButton',
+            clickable: true,
+            index: '{{bank}}'
+          },
+          {
+            className: 'android.widget.RadioButton',
+            index: '{{bank}}'
+          }
+        ],
+        timeoutMs: 2500,
         when: { param: 'bank', notEquals: '1' }
       },
       {

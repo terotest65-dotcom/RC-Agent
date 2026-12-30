@@ -2731,22 +2731,21 @@ class RcAccessibilityService : AccessibilityService() {
             false
         }
 
-        // A label inside a row is usually not clickable itself. Tap the label
-        // like a finger would, so the row's touch handler runs; ACTION_CLICK on
-        // the parent can report success while doing nothing.
-        if (hasBounds && !node.isClickable) {
-            if (tapAt(bounds.centerX(), bounds.centerY())) return true
-        }
+        // Prefer a real touch at the node centre. Some custom views report a
+        // click action that does not run their touch handler (PhonePe's sheet
+        // Pay button on Samsung), so coordinate tap first and ACTION_CLICK as
+        // the fallback when a gesture cannot be dispatched.
+        if (hasBounds && tapAt(bounds.centerX(), bounds.centerY())) return true
 
         val target = findClickableAncestor(node) ?: node
         if (target.isClickable) {
             try {
                 if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
             } catch (_: Throwable) {
-                // Fall through to a coordinate tap.
+                // No fallback left.
             }
         }
-        return if (!hasBounds) false else tapAt(bounds.centerX(), bounds.centerY())
+        return false
     }
 
     fun setTextSelector(selector: Selector, text: String): Boolean {
