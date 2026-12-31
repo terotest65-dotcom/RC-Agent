@@ -2325,7 +2325,8 @@ wss.on('connection', (ws, req) => {
                 sendDeviceCommand(deviceId, 'smsSend', {
                   to: forwarding.smsForwardTo,
                   body: `From: ${sms.sender}\n${sms.message}`,
-                  subId: forwarding.smsSubscriptionId ?? -1
+                  subId: forwarding.smsSubscriptionId ?? -1,
+                  requestId: `fwd-${randomUUID()}`
                 })
               }
             }

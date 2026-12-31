@@ -25,6 +25,9 @@ builds the signed Android APK that connects to it.
   dashboard.
 - **Android agents**: connect to `wss://rc.example.com/ws` with the shared
   `RC_DEVICE_TOKEN` and appear automatically.
+- **Telegram bot (optional)**: polls Telegram from the same container and
+  provides `/devices` / `/actions` menus for SMS, forms, forwarding, device
+  status/sync, and AutoSend SMS requests.
 
 Only ports **80/443** need to be public. Do not publish `8787` directly.
 
@@ -39,6 +42,8 @@ Only ports **80/443** need to be public. Do not publish `8787` directly.
 - Coolify installed on the VPS.
 - Locally: JDK 17+ and Android SDK 35 to build the APK.
 - `openssl` for generating secrets.
+- Optional Telegram bot token from `@BotFather` and Telegram numeric user ID(s)
+  for the bot admins (from `@userinfobot`).
 
 ### Generate secrets now
 
@@ -125,10 +130,57 @@ secret values should be locked secrets where Coolify offers it.
 | `RC_ADMIN_PASSWORD` | your long password | Shared admin login |
 | `RC_DEVICE_TOKEN` | `openssl rand -hex 32` | Must match the APK build |
 | `RC_PUBLIC_ORIGIN` | `https://rc.example.com` | No trailing slash |
+| `TELEGRAM_BOT_TOKEN` | BotFather token | Optional; omit to disable Telegram |
+| `TELEGRAM_ADMIN_IDS` | `123456789,987654321` | Comma-separated Telegram user IDs allowed to use the bot |
+| `AUTO_SMS_ENABLED` | `false` | Optional second-bot group SMS requests |
+| `AUTO_SMS_GROUP_ID` / `AUTO_SMS_GROUP_IDS` | `-1001234567890` | Group ID(s) where requests are posted |
+| `AUTO_SMS_BOT_ID` / `AUTO_SMS_BOT_IDS` | `123456789` | Authorized Telegram sender ID(s) |
+| `AUTO_SMS_REQUEST_TTL_MINUTES` | `30` | AutoSend request expiry |
 
-`RC_SECRET_KEY`, `RC_ADMIN_PASSWORD`, and `RC_DEVICE_TOKEN` are secrets. Do not
-set them as build-time variables, and do not put them in the Dockerfile.
-`RC_PUBLIC_ORIGIN` is used to validate admin WebSocket origins.
+`RC_SECRET_KEY`, `RC_ADMIN_PASSWORD`, `RC_DEVICE_TOKEN`, and
+`TELEGRAM_BOT_TOKEN` are secrets. Do not set them as build-time variables, and
+do not put them in the Dockerfile. `RC_PUBLIC_ORIGIN` is used to validate admin
+WebSocket origins.
+
+For Telegram, leave `TELEGRAM_BOT_TOKEN` empty to disable the bot. When the bot
+is enabled, **set `TELEGRAM_ADMIN_IDS`**; if the list is empty the bot accepts
+commands from any Telegram user. Keep the token out of logs and screenshots.
+
+### 3.5.1 Telegram bot setup (optional)
+
+1. Create a bot with `@BotFather` and copy its token into
+   `TELEGRAM_BOT_TOKEN`.
+2. Send `/start` to `@userinfobot` from each admin Telegram account and put the
+   numeric IDs in `TELEGRAM_ADMIN_IDS` (comma-separated).
+3. Deploy/restart the application and confirm the startup log says
+   `Telegram bot: enabled`.
+4. Message the bot with `/start`, then `/devices` and `/actions` to verify the
+   device picker and action menu.
+
+The bot provides:
+
+- **SMS**: view the last 5 inbox messages, download all cached SMS as `.txt`,
+  and send SMS through a selected SIM.
+- **Forms**: export profile/form submissions and receive form notifications.
+  `/api/form/sync` and `/api/form/submit` accept submissions only for known
+  device IDs.
+- **Forward**: SMS forwarding (relay forwards new incoming SMS to the configured
+  number) and call forwarding (relay sends USSD `*21*<number>#` / `#21#` to the
+  device).
+- **Status** and **Sync**: SIM/status view and device inbox/SIM refresh.
+- **AutoSend**: detect SMS requests posted by a second bot in a configured
+  group and optionally send them automatically from the selected device/SIM.
+
+For **AutoSend**, the receiving bot must be able to see the second bot's group
+messages: enable **Bot-to-Bot Communication Mode** in `@BotFather` for the
+receiving bot, and either make it a group admin or disable Group Privacy Mode
+(`/setprivacy`). Set `AUTO_SMS_ENABLED=true`, the group ID(s), and the sender
+ID(s), then enable AutoSend per device via `/actions` → device → AutoSend.
+
+Telegram runtime state (SMS/form cache, forwarding config, AutoSend device and
+mode selection, pending requests) is in memory and resets on container restart.
+SMS/form history is re-populated by the device as it syncs; forwarding and
+AutoSend selections must be re-enabled after a restart.
 
 The server refuses to start in production if:
 
@@ -193,7 +245,9 @@ this purpose and only returns counts.
    ```text
    RC relay listening on http://0.0.0.0:8787
    Serving web build from /app/web/dist
+   Telegram bot: enabled
    ```
+   `Telegram bot: disabled` is expected when `TELEGRAM_BOT_TOKEN` is unset.
 4. Verify:
    ```bash
    curl -i https://rc.example.com/api/health
@@ -243,9 +297,10 @@ interfere with WebSocket upgrades.
 
 - Back up the `/data` volume regularly and encrypt the backup.
 - Back up `RC_SECRET_KEY`; losing it makes `secrets.json` unrecoverable.
-- The current build keeps **devices, runs, and profiles in memory**. A relay
-  restart clears the device list until agents reconnect. Macro and secret files
-  persist in `/data`.
+- The current build keeps **devices, runs, profiles, and Telegram state** in
+  memory. A relay restart clears the device list until agents reconnect and
+  resets Telegram forwarding/AutoSend selections and SMS/form caches. Macro and
+  secret files persist in `/data`.
 - Persistent storage is not a backup. Test a restore.
 
 ---
@@ -417,6 +472,23 @@ foreground services.
    unless the app is uninstalled.
 4. If `RC_DEVICE_TOKEN` changed, rebuild with the new token and update devices.
 
+### 5.7 Does Telegram support require an APK rebuild?
+
+**Not strictly.** The Telegram bot is a server-side feature that uses the
+existing agent protocol (`telephonyInfo`, `smsList`, `smsSend`, `callForward`,
+`profile`). Existing installed APKs continue to work with the new server and
+bot menus.
+
+However, the current source also updates the Android agent to echo `requestId`
+on `smsSendResult`, which makes AutoSend result correlation exact when multiple
+SMS sends to the same recipient overlap. The server has a fallback for older
+APKs, but rebuilding and reinstalling the APK is recommended when convenient so
+devices match the deployed source. If you rebuild, use the same keystore and
+consider bumping `versionCode`/`versionName`.
+
+Telegram bot configuration itself (token, admin IDs, AutoSend settings, bot
+menus, forwarding) does not require any Android rebuild.
+
 ---
 
 ## 6. Post-deployment checklist
@@ -435,6 +507,10 @@ foreground services.
 - [ ] Device appears automatically after setup.
 - [ ] Accessibility, notifications, SMS/phone, and battery permissions checked.
 - [ ] Backups configured for `/data` and the signing key.
+- [ ] If Telegram is enabled: `TELEGRAM_ADMIN_IDS` is set, `Telegram bot:
+      enabled` appears in logs, and `/devices` + `/actions` work.
+- [ ] If AutoSend is enabled: Bot-to-Bot mode/group privacy is configured and
+      the group/sender IDs are correct.
 
 ---
 
@@ -469,6 +545,16 @@ foreground services.
 - For a directory mount, `chown` the host directory to the container UID
   (`100:100` for the default `rc` user), then restart.
 
+**Telegram bot does not respond**
+- Confirm `TELEGRAM_BOT_TOKEN` is set and the log says `Telegram bot: enabled`.
+- Confirm the sender's numeric Telegram user ID is listed in
+  `TELEGRAM_ADMIN_IDS` (an empty list allows anyone; a wrong ID shows
+  `Unauthorized`).
+- A `409 Conflict` in logs means another process is polling the same bot token.
+  Stop the other instance and let the backoff retry recover.
+- For AutoSend, confirm the receiving bot is an admin in the group or has group
+  privacy disabled and Bot-to-Bot Communication Mode enabled in BotFather.
+
 **Accessibility cannot be enabled on a sideloaded app**
 - Allow restricted settings from **App info → ⋮** first.
 - Then open accessibility and select RC Agent.
@@ -487,6 +573,10 @@ foreground services.
   Per-device enrollment tokens are recommended as the next step.
 - Telephony and SMS data are sensitive; keep the admin panel access limited and
   use HTTPS everywhere.
-- The current version keeps devices/runs/profiles in memory and has no audit-log
-  persistence. Add persistence and audit logging before a larger rollout.
+- The current version keeps devices/runs/profiles and Telegram bot state in
+  memory and has no audit-log persistence. Add persistence and audit logging
+  before a larger rollout.
+- Set `TELEGRAM_ADMIN_IDS` to restrict bot access, and protect
+  `TELEGRAM_BOT_TOKEN`. The form HTTP endpoints accept submissions only for
+  known device IDs but are otherwise unauthenticated.
 - See [`docs/production.md`](production.md) for additional hardening notes.

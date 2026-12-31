@@ -109,7 +109,11 @@ class TelegramStore {
     syncSMS(deviceId: string, smsMessages: SMS[]): SMS[] {
         const data = this.ensure(deviceId);
         const existingIds = new Set(data.sms.map(s => s.id));
-        const added = smsMessages.filter(s => s.id && !existingIds.has(s.id));
+        const added = smsMessages.filter(s => {
+            if (!s.id || existingIds.has(s.id)) return false;
+            existingIds.add(s.id);
+            return true;
+        });
         if (added.length > 0) {
             data.sms = [...data.sms, ...added];
             if (data.sms.length > MAX_SMS_PER_DEVICE) {
