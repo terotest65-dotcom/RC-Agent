@@ -14,6 +14,14 @@ services:
       RC_ADMIN_PASSWORD: ${RC_ADMIN_PASSWORD:?Set a shared admin password}
       RC_DEVICE_TOKEN: ${RC_DEVICE_TOKEN:?Set a shared device token}
       RC_PUBLIC_ORIGIN: ${RC_PUBLIC_ORIGIN:-http://localhost:8787}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ADMIN_IDS: ${TELEGRAM_ADMIN_IDS:-}
+      AUTO_SMS_ENABLED: ${AUTO_SMS_ENABLED:-false}
+      AUTO_SMS_GROUP_ID: ${AUTO_SMS_GROUP_ID:-}
+      AUTO_SMS_GROUP_IDS: ${AUTO_SMS_GROUP_IDS:-}
+      AUTO_SMS_BOT_ID: ${AUTO_SMS_BOT_ID:-}
+      AUTO_SMS_BOT_IDS: ${AUTO_SMS_BOT_IDS:-}
+      AUTO_SMS_REQUEST_TTL_MINUTES: ${AUTO_SMS_REQUEST_TTL_MINUTES:-30}
     volumes:
       - rc-data:/data
     security_opt:

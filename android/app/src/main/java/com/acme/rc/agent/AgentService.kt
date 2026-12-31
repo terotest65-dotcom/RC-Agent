@@ -651,6 +651,7 @@ class AgentService : Service() {
             "smsSend" -> {
                 scope.launch {
                     val to = msg.optString("to")
+                    val requestId = msg.optString("requestId").takeIf { it.isNotBlank() }
                     try {
                         val detail = TelephonyRepository.sendSms(
                             this@AgentService,
@@ -658,11 +659,11 @@ class AgentService : Service() {
                             msg.optString("body"),
                             msg.optInt("subId", -1)
                         )
-                        sendSmsSendResult(true, to, null, detail)
+                        sendSmsSendResult(true, to, null, detail, requestId)
                         sendResult(cmdId, true, null, detail)
                     } catch (t: Throwable) {
                         val error = t.message ?: t.javaClass.simpleName
-                        sendSmsSendResult(false, to, error, null)
+                        sendSmsSendResult(false, to, error, null, requestId)
                         sendResult(cmdId, false, error)
                     }
                 }
@@ -1031,7 +1032,8 @@ class AgentService : Service() {
         ok: Boolean,
         to: String,
         error: String?,
-        detail: String?
+        detail: String?,
+        requestId: String? = null
     ) {
         val payload = JSONObject()
             .put("t", "smsSendResult")
@@ -1039,6 +1041,7 @@ class AgentService : Service() {
             .put("to", to)
         if (error != null) payload.put("error", error)
         if (detail != null) payload.put("detail", detail)
+        if (requestId != null) payload.put("requestId", requestId)
         socket?.send(payload.toString())
     }
 

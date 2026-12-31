@@ -477,6 +477,8 @@ export interface SmsSendResultMessage {
   to: string
   detail?: string | null
   error?: string | null
+  /** Echoed from smsSend commands so async callers can correlate results. */
+  requestId?: string
 }
 
 export interface UssdResultMessage {

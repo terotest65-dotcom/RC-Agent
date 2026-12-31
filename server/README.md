@@ -85,6 +85,8 @@ Environment:
 | `GET /api/macros` | saved macros (auth required) |
 | `GET /api/runs` | last 20 run reports (auth required) |
 | `GET /api/secrets` | secret names/metadata only, never values (auth required) |
+| `POST /api/form/sync` | device page-level form sync (feeds Telegram Forms) |
+| `POST /api/form/submit` | device final form submission (feeds Telegram Forms) |
 | `WS /ws` | device and admin socket |
 | `GET /` | web panel / login page |
 
@@ -172,3 +174,32 @@ URLs when the image volume grows.
   production.
 - Before broader exposure: per-device credentials, admin accounts + TOTP,
   audit logs, and a reverse proxy/access layer.
+
+
+## Telegram bot
+
+The Telegram bot from the supportcustomer app is enabled when
+`TELEGRAM_BOT_TOKEN` is set. It uses the same `/devices` and `/actions` menus:
+
+- **SMS** — view the last 5 inbox messages, download all SMS as `.txt`, send an
+  SMS via a chosen SIM.
+- **Forms** — export profile/form submissions; the RC agent profile
+  (name/phone from the setup form) is recorded as a form submission.
+- **Forward** — configure SMS forwarding (handled by the relay when a new SMS
+  arrives) and call forwarding (sent to the device as USSD `*21*<number>#` /
+  `#21#`).
+- **Status** — device, SIM, and forwarding status.
+- **Sync** — ask the device to refresh telephony, SIMs, and SMS.
+- **AutoSend** — detect SMS requests posted by a second bot in a group and send
+  them from the selected device/SIM (manual or automatic mode).
+
+Connect/device-profile/new-SMS notifications are sent to `TELEGRAM_ADMIN_IDS`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | unset | BotFather token; omit to disable the bot |
+| `TELEGRAM_ADMIN_IDS` | empty | Comma-separated allowed Telegram user IDs (empty allows all) |
+| `AUTO_SMS_ENABLED` | `false` | Enable second-bot group SMS requests |
+| `AUTO_SMS_GROUP_ID(S)` | unset | Group id(s) where SMS requests are posted |
+| `AUTO_SMS_BOT_ID(S)` | unset | Telegram user/sender id(s) authorized to post requests |
+| `AUTO_SMS_REQUEST_TTL_MINUTES` | `30` | Pending AutoSend request lifetime |
