@@ -369,6 +369,8 @@ export interface RecordEvent {
   appLabel?: string | null
   activity?: string | null
   viewId?: string | null
+  /** Internal field identity used to separate text written in different fields. */
+  fieldKey?: string | null
   className?: string | null
   text?: string | null
   delta?: string | null

@@ -2010,6 +2010,18 @@ function relatedApp(app: string | null | undefined, target: string | undefined):
   return false
 }
 
+const RECORD_TEXT_GAP_MS = 3_000
+
+function recordFieldKey(event: RecordEvent) {
+  const explicit = event.fieldKey?.trim()
+  if (explicit) return explicit
+  return [
+    event.app ?? '',
+    event.activity ?? '',
+    event.viewId ?? event.className ?? 'field'
+  ].join(':')
+}
+
 function macroFromSession(session: RecordingSession): Macro | null {
   const events = session.events.filter((event) => relatedApp(event.app, session.appPackage))
   if (
@@ -2026,9 +2038,15 @@ function macroFromSession(session: RecordingSession): Macro | null {
   if (session.appPackage) steps.push({ op: 'launch', package: session.appPackage })
   steps.push({ op: 'waitForIdle' })
 
-  const textSteps = new Map<string, number>()
-  for (const event of events) {
+  const textSteps = new Map<
+    string,
+    { index: number; lastSeq: number; lastTs: number; text: string }
+  >()
+  let lastTextSeq = -1
+  let lastBarrierSeq = -1
+  for (const [seq, event] of events.entries()) {
     if (event.type === 'tap') {
+      lastBarrierSeq = seq
       if (event.viewId) {
         steps.push({ op: 'tap', selector: { viewId: event.viewId } })
       } else if (event.label) {
@@ -2040,22 +2058,46 @@ function macroFromSession(session: RecordingSession): Macro | null {
         : event.className
           ? { className: event.className }
           : { className: 'android.widget.EditText' }
-      const key = event.viewId ?? event.className ?? 'field'
-      const index = textSteps.get(key)
-      if (index !== undefined) {
-        steps[index].text = event.text ?? ''
-        if (event.masked) steps[index].secret = true
-      } else {
+      const key = recordFieldKey(event)
+      const text = event.text ?? ''
+      const previous = textSteps.get(key)
+      const gap = previous ? event.ts - previous.lastTs : Infinity
+      const changedText =
+        !!previous &&
+        !!previous.text &&
+        !!text &&
+        !text.startsWith(previous.text) &&
+        !previous.text.startsWith(text)
+      const newRun =
+        !previous ||
+        previous.lastSeq !== lastTextSeq ||
+        lastBarrierSeq > previous.lastSeq ||
+        gap > RECORD_TEXT_GAP_MS ||
+        changedText
+      if (newRun) {
         const step: MacroStep = {
           op: 'setText',
           selector,
-          text: event.text ?? ''
+          text
         }
         if (event.masked) step.secret = true
         steps.push(step)
-        textSteps.set(key, steps.length - 1)
+        textSteps.set(key, {
+          index: steps.length - 1,
+          lastSeq: seq,
+          lastTs: event.ts,
+          text
+        })
+      } else if (previous) {
+        steps[previous.index].text = text
+        if (event.masked) steps[previous.index].secret = true
+        previous.lastSeq = seq
+        previous.lastTs = event.ts
+        previous.text = text
       }
+      lastTextSeq = seq
     } else if (event.type === 'scroll') {
+      lastBarrierSeq = seq
       const selector = event.viewId
         ? { viewId: event.viewId }
         : event.className
@@ -2068,6 +2110,8 @@ function macroFromSession(session: RecordingSession): Macro | null {
           dir: (event.deltaY ?? 0) < 0 ? 'up' : 'down'
         })
       }
+    } else {
+      lastBarrierSeq = seq
     }
   }
 

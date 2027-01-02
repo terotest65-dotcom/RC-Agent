@@ -110,30 +110,92 @@ function nowLabel() {
 const HAS_MASK = /[•●○◦∙·⋅▪▫■□◆◇‣⁃⦁⦿⊙◉*]/
 const STRIP_MASK = /[•●○◦∙·⋅▪▫■□◆◇‣⁃⦁⦿⊙◉*]/g
 
+function isMaskedTextValue(value: string, marked: boolean) {
+  if (marked) return true
+  if (HAS_MASK.test(value)) return true
+  if (value.includes('_')) return true
+  if (!value || !/^[\s\d]+$/.test(value)) return false
+  const spaces = value.length - (value.match(/\d/g)?.length ?? 0)
+  return spaces >= 2
+}
+
+function maskedVisibleDigits(value: string) {
+  return value.replace(STRIP_MASK, '').replace(/[_\s]+/g, '')
+}
+
+type NormalizedRecordEvent = RecordEvent & { segment?: string }
+
+const RECORD_TEXT_GAP_MS = 3_000
+
+function recordFieldKey(event: RecordEvent) {
+  const explicit = event.fieldKey?.trim()
+  if (explicit) return explicit
+  return [
+    event.app ?? '',
+    event.activity ?? '',
+    event.viewId ?? event.className ?? 'field'
+  ].join(':')
+}
+
 /**
  * Masked fields often report "1", "•2", "••3", "•••4". Strip the mask
  * characters and accumulate the visible characters so each step reads as
  * "1", "12", "123", "1234". Already-cleaned events pass through unchanged.
+ *
+ * Text written in a different field, after another interaction, or in a later
+ * typing burst gets a new segment so the typed-text list keeps entries separate
+ * instead of merging them by class name.
  */
-function normalizeRecordEvents(events: RecordEvent[]): RecordEvent[] {
+function normalizeRecordEvents(events: RecordEvent[]): NormalizedRecordEvent[] {
   const chronological = [...events].reverse()
-  const typed = new Map<string, string>()
-  const visible = new Map<string, string>()
-  const normalized: RecordEvent[] = []
+  const active = new Map<
+    string,
+    {
+      segment: string
+      text: string
+      visible: string
+      lastSeq: number
+      lastTs: number
+    }
+  >()
+  const normalized: NormalizedRecordEvent[] = []
+  let lastTextSeq = -1
+  let lastBarrierSeq = -1
+  let segmentCounter = 0
 
-  for (const event of chronological) {
+  for (const [seq, event] of chronological.entries()) {
     if (event.type !== 'text' || event.redacted) {
+      lastBarrierSeq = seq
       normalized.push(event)
       continue
     }
 
-    const key = `${event.app ?? ''}:${event.viewId ?? event.className ?? ''}`
+    const fieldKey = recordFieldKey(event)
     const raw = event.text ?? ''
+    const maskedRaw = isMaskedTextValue(raw, event.masked === true)
+    const previous = active.get(fieldKey)
+    const gap = previous ? event.ts - previous.lastTs : Number.POSITIVE_INFINITY
+    const changedText =
+      !maskedRaw &&
+      !!previous &&
+      !!previous.text &&
+      !!raw &&
+      !raw.startsWith(previous.text) &&
+      !previous.text.startsWith(raw)
+    const newRun =
+      !previous ||
+      previous.lastSeq !== lastTextSeq ||
+      lastBarrierSeq > previous.lastSeq ||
+      gap > RECORD_TEXT_GAP_MS ||
+      changedText
+    const segment = newRun
+      ? `${fieldKey}#${++segmentCounter}`
+      : previous!.segment
 
-    if (HAS_MASK.test(raw)) {
-      const clean = raw.replace(STRIP_MASK, '')
-      const typedSoFar = typed.get(key) ?? ''
-      const previousVisible = visible.get(key) ?? ''
+    if (maskedRaw) {
+      const clean = maskedVisibleDigits(raw)
+      const typedSoFar = newRun ? '' : previous?.text ?? ''
+      const previousVisible = newRun ? '' : previous?.visible ?? ''
       const appended =
         clean === ''
           ? ''
@@ -143,20 +205,36 @@ function normalizeRecordEvents(events: RecordEvent[]): RecordEvent[] {
               ? clean.slice(previousVisible.length)
               : clean
       const next = typedSoFar + appended
-      visible.set(key, clean)
-      typed.set(key, next)
+      active.set(fieldKey, {
+        segment,
+        text: next,
+        visible: clean,
+        lastSeq: seq,
+        lastTs: event.ts
+      })
       normalized.push({
         ...event,
+        segment,
         text: next,
         delta: appended,
         before: typedSoFar,
         masked: true
       })
     } else {
-      typed.set(key, raw)
-      visible.set(key, raw)
-      normalized.push({ ...event, masked: event.masked ?? false })
+      active.set(fieldKey, {
+        segment,
+        text: raw,
+        visible: raw,
+        lastSeq: seq,
+        lastTs: event.ts
+      })
+      normalized.push({
+        ...event,
+        segment,
+        masked: event.masked ?? false
+      })
     }
+    lastTextSeq = seq
   }
 
   return normalized.reverse()
@@ -1028,7 +1106,11 @@ export default function App() {
           : event.className
             ? { className: event.className }
             : { className: 'android.widget.EditText' }
-        const key = event.viewId ?? event.className ?? 'field'
+        const key =
+          event.segment ??
+          [event.fieldKey ?? `${event.app ?? ''}:${event.viewId ?? event.className ?? 'field'}`].join(
+            ':'
+          )
         const index = textStepByField.get(key)
         if (index !== undefined) {
           steps[index].text = event.text ?? ''
@@ -4599,7 +4681,9 @@ function RecorderPanel({
     if (event.type !== 'text' || event.redacted) continue
     const text = event.text ?? ''
     if (!text) continue
-    const key = `${event.app ?? ''}:${event.viewId ?? event.className ?? ''}`
+    const key =
+      event.segment ??
+      `${event.app ?? ''}:${event.viewId ?? event.className ?? ''}:${event.ts}`
     if (seenText.has(key)) continue
     seenText.add(key)
     typedEntries.push({ key, app: labelFor(event), text, ts: event.ts })

@@ -14,6 +14,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
@@ -88,6 +89,7 @@ class AgentService : Service() {
         private const val CHANNEL_ID = "rc_agent"
         private const val NOTIFICATION_ID = 41
         private const val LIVE_FRAME_INTERVAL_MS = 1_000L
+        private const val TEXT_RUN_GAP_MS = 3_000L
         private const val MASK_CHARS = "•●○◦∙·⋅▪▫■□◆◇‣⁃⦁⦿⊙◉*"
         private val UPI_ID_PATTERN = Regex("^[A-Za-z0-9._-]{2,256}@[A-Za-z0-9.-]{2,64}$")
         private val UPI_AMOUNT_PATTERN = Regex("^\\d+(?:\\.\\d{1,2})?$")
@@ -133,6 +135,8 @@ class AgentService : Service() {
     private val lastTexts = mutableMapOf<String, String>()
     private val maskedTyped = mutableMapOf<String, String>()
     private val maskedVisible = mutableMapOf<String, String>()
+    private var activeTextFieldKey: String? = null
+    private var activeTextAt: Long = 0L
     private val cancelledRuns = mutableSetOf<String>()
     private val promptDeferred = mutableMapOf<String, CompletableDeferred<String>>()
     private val runVars = mutableMapOf<String, String>()
@@ -1765,8 +1769,9 @@ class AgentService : Service() {
             return
         }
 
+        val now = System.currentTimeMillis()
         val payload = JSONObject()
-            .put("ts", System.currentTimeMillis())
+            .put("ts", now)
             .put("type", type)
             .put("app", app ?: JSONObject.NULL)
             .put("appLabel", resolveAppLabel(app) ?: JSONObject.NULL)
@@ -1774,9 +1779,42 @@ class AgentService : Service() {
             .put("viewId", sourceId ?: JSONObject.NULL)
             .put("className", sourceClass ?: JSONObject.NULL)
 
+        if (type != "text") {
+            activeTextFieldKey = null
+            activeTextAt = 0L
+        }
+
         when (type) {
             "text" -> {
-                val key = "${event.windowId}:${event.className}:${sourceId ?: ""}"
+                val bounds = Rect()
+                val hasBounds = try {
+                    source?.getBoundsInScreen(bounds)
+                    !bounds.isEmpty
+                } catch (_: Throwable) {
+                    false
+                }
+                val fieldKey = if (!sourceId.isNullOrBlank()) {
+                    "${event.windowId}:$sourceId"
+                } else {
+                    val cls = sourceClass ?: event.className?.toString() ?: "field"
+                    val boundsKey = if (hasBounds) {
+                        "${bounds.left},${bounds.top},${bounds.right},${bounds.bottom}"
+                    } else {
+                        "nobounds"
+                    }
+                    "${event.windowId}:$cls:$boundsKey"
+                }
+                payload.put("fieldKey", fieldKey)
+                val key = fieldKey
+                if (fieldKey != activeTextFieldKey ||
+                    now - activeTextAt > TEXT_RUN_GAP_MS
+                ) {
+                    lastTexts.remove(key)
+                    maskedTyped.remove(key)
+                    maskedVisible.remove(key)
+                }
+                activeTextFieldKey = fieldKey
+                activeTextAt = now
                 val current = event.text?.joinToString("") ?: ""
 
                 if (event.isPassword) {
@@ -1786,9 +1824,9 @@ class AgentService : Service() {
                     payload.put("delta", JSONObject.NULL)
                     payload.put("before", JSONObject.NULL)
                 } else {
-                    val masked = current.any { it in MASK_CHARS }
+                    val masked = isMaskedTextValue(current)
                     if (masked) {
-                        val visible = current.filterNot { it in MASK_CHARS }
+                        val visible = maskedVisibleDigits(current)
                         val typedSoFar = maskedTyped[key] ?: ""
                         val previousVisible = maskedVisible[key] ?: ""
                         val appended = when {
@@ -1854,6 +1892,23 @@ class AgentService : Service() {
                 .toString()
         )
     }
+
+    /**
+     * Masked PIN fields can appear as bullets, underscores separated by
+     * spaces ("_ _ _ _"), or spaced digit placeholders. Treat those as one
+     * masked value so the digits accumulate into a single "1234" entry.
+     */
+    private fun isMaskedTextValue(value: String): Boolean {
+        if (value.isEmpty()) return false
+        if (value.any { it in MASK_CHARS || it == '_' }) return true
+        if (!value.all { it.isWhitespace() || it.isDigit() }) return false
+        val digits = value.count { it.isDigit() }
+        val spaces = value.length - digits
+        return digits == 0 || spaces >= 2
+    }
+
+    private fun maskedVisibleDigits(value: String): String =
+        value.filterNot { it in MASK_CHARS || it == '_' || it.isWhitespace() }
 
     private fun sendRecordingState(recording: Boolean, sessionId: String?) {
         val message = JSONObject()
