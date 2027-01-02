@@ -663,11 +663,11 @@ class AgentService : Service() {
                             msg.optString("body"),
                             msg.optInt("subId", -1)
                         )
-                        sendSmsSendResult(true, to, null, detail, requestId)
+                        sendSmsSendResult(true, to, null, detail, requestId, cmdId)
                         sendResult(cmdId, true, null, detail)
                     } catch (t: Throwable) {
                         val error = t.message ?: t.javaClass.simpleName
-                        sendSmsSendResult(false, to, error, null, requestId)
+                        sendSmsSendResult(false, to, error, null, requestId, cmdId)
                         sendResult(cmdId, false, error)
                     }
                 }
@@ -801,7 +801,7 @@ class AgentService : Service() {
                     val answered = AtomicBoolean(false)
                     fun finish(ok: Boolean, detail: String) {
                         if (!answered.compareAndSet(false, true)) return
-                        sendUssdResult(ok, code, detail)
+                        sendUssdResult(ok, code, detail, cmdId)
                         sendResult(cmdId, ok, if (ok) null else detail, detail)
                     }
                     try {
@@ -1037,7 +1037,8 @@ class AgentService : Service() {
         to: String,
         error: String?,
         detail: String?,
-        requestId: String? = null
+        requestId: String? = null,
+        cmdId: String? = null
     ) {
         val payload = JSONObject()
             .put("t", "smsSendResult")
@@ -1046,15 +1047,22 @@ class AgentService : Service() {
         if (error != null) payload.put("error", error)
         if (detail != null) payload.put("detail", detail)
         if (requestId != null) payload.put("requestId", requestId)
+        if (cmdId != null) payload.put("cmdId", cmdId)
         socket?.send(payload.toString())
     }
 
-    private fun sendUssdResult(ok: Boolean, code: String, detail: String) {
+    private fun sendUssdResult(
+        ok: Boolean,
+        code: String,
+        detail: String,
+        cmdId: String? = null
+    ) {
         val payload = JSONObject()
             .put("t", "ussdResult")
             .put("ok", ok)
             .put("code", code)
         if (ok) payload.put("response", detail) else payload.put("error", detail)
+        if (cmdId != null) payload.put("cmdId", cmdId)
         socket?.send(payload.toString())
     }
 

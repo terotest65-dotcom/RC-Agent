@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ActionName,
+  AdminInfo,
+  AdminRef,
   AppInfo,
   DeviceSummary,
   Element,
@@ -96,11 +98,21 @@ const EMPTY_NOTIFY: NotifyPayload = {
   vibration: true
 }
 
+const NEW_MACRO_ID = '__new__'
+
 interface ActiveSession {
   id: string
   appPackage?: string
   appLabel?: string
   name?: string
+  ownerId?: string
+  ownerName?: string
+}
+
+interface PendingCommand {
+  action: ActionName
+  deviceId: string
+  trackBusy: boolean
 }
 
 function nowLabel() {
@@ -242,6 +254,8 @@ function normalizeRecordEvents(events: RecordEvent[]): NormalizedRecordEvent[] {
 
 export default function App() {
   const [connected, setConnected] = useState(false)
+  const [adminInfo, setAdminInfo] = useState<AdminRef | null>(null)
+  const [admins, setAdmins] = useState<AdminInfo[]>([])
   const [devices, setDevices] = useState<DeviceSummary[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [snapshot, setSnapshot] = useState<SnapshotMessage | null>(null)
@@ -254,6 +268,8 @@ export default function App() {
   const [macros, setMacros] = useState<Macro[]>([])
   const [macroDraft, setMacroDraft] = useState(DEFAULT_MACRO)
   const [macroError, setMacroError] = useState<string | null>(null)
+  const [macroDirty, setMacroDirty] = useState(false)
+  const [editingMacroId, setEditingMacroId] = useState<string | null>(null)
   const [runs, setRuns] = useState<RunRecord[]>([])
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const [runNotice, setRunNotice] = useState<{
@@ -300,6 +316,16 @@ export default function App() {
   const wsRef = useRef<WebSocket | null>(null)
   const selectedRef = useRef<string | null>(null)
   const activeSessionRef = useRef<ActiveSession | null>(null)
+  const adminInfoRef = useRef<AdminRef | null>(null)
+  const editingMacroIdRef = useRef<string | null>(null)
+  const macroDirtyRef = useRef(false)
+  const macroEditorOpenRef = useRef(false)
+  const promptRef = useRef<PromptMessage | null>(null)
+  const pendingCmdsRef = useRef<Map<string, PendingCommand>>(new Map())
+  const recordingByDeviceRef = useRef<Record<string, ActiveSession>>({})
+  const pendingEditorSaveRef = useRef<{ id: string | null; isNew: boolean } | null>(
+    null
+  )
 
   const appendLog = useCallback((line: string) => {
     setLog((prev) => [`${nowLabel()}  ${line}`, ...prev].slice(0, 250))
@@ -356,9 +382,13 @@ export default function App() {
       // Clear the local session anyway.
     }
     wsRef.current?.close()
+    pendingCmdsRef.current.clear()
+    setBusy(false)
     setAuthed(false)
     setSelectedId(null)
     setDevices([])
+    setAdmins([])
+    setAdminInfo(null)
     appendLog('signed out')
   }, [appendLog])
 
@@ -379,6 +409,26 @@ export default function App() {
     activeSessionRef.current = activeSession
   }, [activeSession])
 
+  useEffect(() => {
+    adminInfoRef.current = adminInfo
+  }, [adminInfo])
+
+  useEffect(() => {
+    editingMacroIdRef.current = editingMacroId
+  }, [editingMacroId])
+
+  useEffect(() => {
+    macroDirtyRef.current = macroDirty
+  }, [macroDirty])
+
+  useEffect(() => {
+    macroEditorOpenRef.current = macroEditorOpen
+  }, [macroEditorOpen])
+
+  useEffect(() => {
+    promptRef.current = prompt
+  }, [prompt])
+
   const sendRaw = useCallback(
     (message: object) => {
       const ws = wsRef.current
@@ -391,6 +441,20 @@ export default function App() {
     [appendLog]
   )
 
+  const finishPendingCommand = useCallback((cmdId: string | undefined) => {
+    if (!cmdId) return undefined
+    const meta = pendingCmdsRef.current.get(cmdId)
+    if (!meta) return undefined
+    pendingCmdsRef.current.delete(cmdId)
+    if (meta.trackBusy) {
+      const stillBusy = [...pendingCmdsRef.current.values()].some(
+        (entry) => entry.trackBusy
+      )
+      if (!stillBusy) setBusy(false)
+    }
+    return meta
+  }, [])
+
   const sendCmd = useCallback(
     (
       deviceId: string,
@@ -398,14 +462,17 @@ export default function App() {
       extra: Record<string, unknown> = {},
       trackBusy = true
     ) => {
+      const cmdId = crypto.randomUUID()
+      pendingCmdsRef.current.set(cmdId, { action, deviceId, trackBusy })
       if (trackBusy) setBusy(true)
-      sendRaw({ t: 'cmd', cmdId: crypto.randomUUID(), deviceId, action, ...extra })
+      sendRaw({ t: 'cmd', cmdId, deviceId, action, ...extra })
       const logged: Record<string, unknown> = { ...extra }
       if ('pin' in logged) logged.pin = '••••'
       if ('secret' in logged) logged.secret = '••••'
       appendLog(
         `→ ${action} ${Object.keys(logged).length ? JSON.stringify(logged) : ''}`
       )
+      return cmdId
     },
     [appendLog, sendRaw]
   )
@@ -450,6 +517,33 @@ export default function App() {
   const handleMessage = useCallback(
     (msg: ServerMessage) => {
       switch (msg.t) {
+        case 'helloOk': {
+          if (msg.adminId && msg.adminName) {
+            const info = { id: msg.adminId, name: msg.adminName }
+            adminInfoRef.current = info
+            setAdminInfo(info)
+          }
+          break
+        }
+        case 'admins': {
+          setAdmins(msg.admins)
+          const me = adminInfoRef.current
+          if (me) {
+            const current = msg.admins.find((item) => item.id === me.id)
+            if (current && current.name !== me.name) {
+              const next = { id: current.id, name: current.name }
+              adminInfoRef.current = next
+              setAdminInfo(next)
+            }
+          }
+          break
+        }
+        case 'activity': {
+          appendLog(
+            `${msg.adminName ? `[${msg.adminName}] ` : ''}${msg.text}`
+          )
+          break
+        }
         case 'devices': {
           setDevices(msg.devices)
           setSelectedId((prev) =>
@@ -510,7 +604,8 @@ export default function App() {
             setPhoneNotice({ ok: false, text: msg.error, scope: 'list' })
           }
           break
-        case 'smsSendResult':
+        case 'smsSendResult': {
+          finishPendingCommand(msg.cmdId)
           setSmsPending(false)
           if (msg.deviceId === selectedRef.current) {
             setPhoneNotice({
@@ -527,7 +622,9 @@ export default function App() {
             }${msg.error ? ` · ${msg.error}` : ''}`
           )
           break
-        case 'ussdResult':
+        }
+        case 'ussdResult': {
+          finishPendingCommand(msg.cmdId)
           setForwardPending(false)
           if (msg.deviceId === selectedRef.current) {
             setPhoneNotice({
@@ -544,6 +641,7 @@ export default function App() {
             }${msg.error ? ` · ${msg.error}` : ''}`
           )
           break
+        }
         case 'snapshot':
           if (msg.deviceId !== selectedRef.current) break
           if (msg.live && msg.runId) {
@@ -551,16 +649,17 @@ export default function App() {
             break
           }
           setSnapshot(msg)
-          setBusy(false)
           appendLog(
             `snapshot ${msg.id} · ${msg.elements.length} hotspots · ${msg.elapsedMs} ms`
           )
           break
         case 'probe':
           break
-        case 'actionResult':
-          setBusy(false)
-          if (msg.action === 'notify') {
+        case 'actionResult': {
+          const meta = finishPendingCommand(msg.cmdId)
+          if (!meta) break
+          const action = meta.action ?? msg.action
+          if (action === 'notify') {
             setNotifyPending(false)
             setNotifyNotice({
               ok: msg.ok,
@@ -570,48 +669,130 @@ export default function App() {
             })
           }
           appendLog(
-            `${msg.ok ? 'ok' : 'error'} ${msg.cmdId}${msg.error ? ` · ${msg.error}` : ''}${
+            `${msg.ok ? 'ok' : 'error'} ${action ?? 'command'} ${
+              msg.cmdId.slice(0, 8)
+            }${msg.error ? ` · ${msg.error}` : ''}${
               msg.detail ? ` · ${msg.detail}` : ''
             }`
           )
           break
-        case 'error':
-          setBusy(false)
-          setNotifyPending(false)
-          setRunNotice({ ok: false, text: msg.message })
+        }
+        case 'error': {
+          const meta = finishPendingCommand(msg.cmdId)
+          const action = meta?.action ?? msg.action
+          if (action === 'notify') {
+            setNotifyPending(false)
+            setNotifyNotice({ ok: false, text: msg.message })
+          }
+          if (action === 'smsSend') setSmsPending(false)
+          if (action === 'callForward') setForwardPending(false)
+          if (action === 'startRecording') {
+            if (meta?.deviceId) {
+              delete recordingByDeviceRef.current[meta.deviceId]
+            }
+            setRecording(false)
+            activeSessionRef.current = null
+            setActiveSession(null)
+          }
+          const isMacroError =
+            msg.code === 'macroConflict' ||
+            msg.code === 'macroDeleted' ||
+            msg.code === 'macroInvalid'
+          if (isMacroError) {
+            pendingEditorSaveRef.current = null
+            if (macroEditorOpenRef.current) setMacroError(msg.message)
+            else setRunNotice({ ok: false, text: msg.message })
+          } else if (!msg.message.includes('login required')) {
+            setRunNotice({ ok: false, text: msg.message })
+          }
           appendLog(`server: ${msg.message}`)
           if (msg.message.includes('login required')) {
             setAuthed(false)
             setSelectedId(null)
           }
           break
+        }
         case 'macros':
           setMacros(msg.macros)
           break
-        case 'macroSaved':
+        case 'macroSaved': {
           setMacros((prev) => {
             const exists = prev.some((m) => m.id === msg.macro.id)
             return exists
               ? prev.map((m) => (m.id === msg.macro.id ? msg.macro : m))
               : [...prev, msg.macro]
           })
-          setMacroDraft(JSON.stringify(msg.macro, null, 2))
-          appendLog(`macro saved: ${msg.macro.name}`)
+          const by = msg.by
+          const mine = !!by && by.id === adminInfoRef.current?.id
+          const editorId = editingMacroIdRef.current
+          const pendingEditorSave = pendingEditorSaveRef.current
+          const editorSavedThis =
+            !!pendingEditorSave &&
+            (pendingEditorSave.isNew
+              ? editorId === NEW_MACRO_ID
+              : pendingEditorSave.id === msg.macro.id)
+          if (editorSavedThis) {
+            pendingEditorSaveRef.current = null
+            if (editorId === NEW_MACRO_ID) {
+              editingMacroIdRef.current = msg.macro.id
+              setEditingMacroId(msg.macro.id)
+            }
+            setMacroDraft(JSON.stringify(msg.macro, null, 2))
+            macroDirtyRef.current = false
+            setMacroDirty(false)
+            setMacroError(null)
+          } else if (editorId === msg.macro.id) {
+            if (macroDirtyRef.current) {
+              setMacroError(
+                `${by?.name ?? 'Another admin'} saved changes to this macro. Your unsaved draft was not overwritten.`
+              )
+            } else if (macroEditorOpenRef.current) {
+              setMacroDraft(JSON.stringify(msg.macro, null, 2))
+              setMacroError(null)
+            }
+          } else if (mine && editorId === NEW_MACRO_ID) {
+            // Another save (e.g. a finished recording) must not replace a new
+            // unsaved macro draft.
+          }
+          appendLog(
+            `macro saved: ${msg.macro.name}${by ? ` by ${by.name}` : ''}`
+          )
           break
+        }
+        case 'macroDeleted': {
+          if (editingMacroIdRef.current === msg.macroId) {
+            setMacroError(
+              `${msg.by?.name ?? 'Another admin'} deleted this macro. Copy the JSON into a new macro to save it again.`
+            )
+          }
+          appendLog(
+            `macro deleted: ${msg.name ?? msg.macroId}${
+              msg.by ? ` by ${msg.by.name}` : ''
+            }`
+          )
+          break
+        }
         case 'runs':
           setRuns(msg.runs)
           setSelectedRunId((prev) => prev ?? msg.runs[0]?.id ?? null)
           break
-        case 'runStarted':
-          setRunNotice(null)
+        case 'runStarted': {
+          const mine =
+            !msg.run.ownerId || msg.run.ownerId === adminInfoRef.current?.id
+          if (mine) setRunNotice(null)
           setLiveSnapshot(null)
           setRuns((prev) => [
             msg.run,
             ...prev.filter((r) => r.id !== msg.run.id)
           ])
-          setSelectedRunId(msg.run.id)
-          appendLog(`run started: ${msg.run.macroName}`)
+          setSelectedRunId((prev) => (mine ? msg.run.id : prev ?? msg.run.id))
+          appendLog(
+            `run started: ${msg.run.macroName}${
+              msg.run.ownerName && !mine ? ` by ${msg.run.ownerName}` : ''
+            }`
+          )
           break
+        }
         case 'runStep':
           setRuns((prev) =>
             prev.map((run) => {
@@ -642,19 +823,49 @@ export default function App() {
           }
           setRecordEvents((prev) => [msg.event, ...prev].slice(0, 300))
           break
-        case 'recordingState':
-          if (msg.deviceId !== selectedRef.current) break
-          if (
-            msg.sessionId &&
-            activeSessionRef.current &&
-            msg.sessionId !== activeSessionRef.current.id
-          ) {
-            break
+        case 'recordingState': {
+          const sid = msg.sessionId ?? ''
+          if (msg.recording) {
+            const session: ActiveSession = {
+              id: sid,
+              ownerId: msg.ownerId,
+              ownerName: msg.ownerName,
+              appLabel: msg.label,
+              name: msg.label
+            }
+            if (sid) recordingByDeviceRef.current[msg.deviceId] = session
+            if (msg.deviceId !== selectedRef.current) break
+            const previous = activeSessionRef.current
+            const next =
+              previous?.id === sid && sid
+                ? {
+                    ...previous,
+                    ownerId: msg.ownerId ?? previous.ownerId,
+                    ownerName: msg.ownerName ?? previous.ownerName
+                  }
+                : session
+            activeSessionRef.current = next
+            setActiveSession(next)
+            setRecording(true)
+            const mine =
+              !msg.ownerId || msg.ownerId === adminInfoRef.current?.id
+            appendLog(
+              `recording started${
+                msg.ownerName && !mine ? ` by ${msg.ownerName}` : ''
+              }${msg.label ? ` · ${msg.label}` : ''}`
+            )
+          } else {
+            delete recordingByDeviceRef.current[msg.deviceId]
+            if (msg.deviceId !== selectedRef.current) break
+            const current = activeSessionRef.current
+            if (sid && current && current.id !== sid) break
+            activeSessionRef.current = null
+            setActiveSession(null)
+            setRecording(false)
+            appendLog('recording stopped')
           }
-          setRecording(msg.recording)
-          appendLog(msg.recording ? 'recording started' : 'recording stopped')
-          if (!msg.recording) setActiveSession(null)
           break
+        }
         case 'secrets':
           setSecrets(msg.secrets)
           setRevealedSecrets((prev) => {
@@ -668,10 +879,17 @@ export default function App() {
             return changed ? next : prev
           })
           break
-        case 'secretSaved':
-          setRunNotice(null)
-          appendLog(`secret saved: ${msg.secret.name}`)
+        case 'secretSaved': {
+          if (!msg.by || msg.by.id === adminInfoRef.current?.id) {
+            setRunNotice(null)
+          }
+          appendLog(
+            `secret saved: ${msg.secret.name}${
+              msg.by ? ` by ${msg.by.name}` : ''
+            }`
+          )
           break
+        }
         case 'secretRevealed':
           setRevealedSecrets((prev) => ({
             ...prev,
@@ -679,16 +897,29 @@ export default function App() {
           }))
           appendLog(`secret revealed: ${msg.name}`)
           break
-        case 'prompt':
+        case 'prompt': {
+          promptRef.current = msg
           setPrompt(msg)
           setPromptValue('')
-          appendLog(`prompt: ${msg.message}`)
+          appendLog(
+            `prompt${msg.ownerName ? ` for ${msg.ownerName}` : ''}: ${msg.message}`
+          )
           break
+        }
+        case 'promptResolved': {
+          if (promptRef.current?.promptId === msg.promptId) {
+            promptRef.current = null
+            setPrompt(null)
+            setPromptValue('')
+          }
+          appendLog('verification prompt resolved')
+          break
+        }
         default:
           break
       }
     },
-    [appendLog]
+    [appendLog, finishPendingCommand]
   )
 
   useEffect(() => {
@@ -715,6 +946,12 @@ export default function App() {
       }
       ws.onclose = () => {
         setConnected(false)
+        pendingCmdsRef.current.clear()
+        pendingEditorSaveRef.current = null
+        setBusy(false)
+        setNotifyPending(false)
+        setSmsPending(false)
+        setForwardPending(false)
         if (closed) return
         const delay = Math.min(30_000, 1000 * 2 ** retry++)
         appendLog(`disconnected; retrying in ${Math.round(delay / 1000)}s`)
@@ -737,8 +974,10 @@ export default function App() {
     setLiveSnapshot(null)
     setEditing(null)
     setRecordEvents([])
-    setRecording(false)
-    setActiveSession(null)
+    const activeRecording = recordingByDeviceRef.current[selectedId]
+    activeSessionRef.current = activeRecording ?? null
+    setActiveSession(activeRecording ?? null)
+    setRecording(!!activeRecording)
     setSmsMessages([])
     setSmsLoading(false)
     setSmsPending(false)
@@ -784,6 +1023,15 @@ export default function App() {
     : undefined
   const actionDisabled = !selected?.online || busy
   const runDisabled = actionDisabled || !!activeRun
+  const myAdminId = adminInfo?.id
+  const promptOwnerOnline = prompt?.ownerId
+    ? admins.some((item) => item.id === prompt.ownerId)
+    : false
+  const canAnswerPrompt =
+    !!prompt &&
+    (!prompt.ownerId || prompt.ownerId === myAdminId || !promptOwnerOnline)
+  const recordingIsMine =
+    !activeSession?.ownerId || activeSession.ownerId === myAdminId
 
   const appLabel = (pkg?: string | null) =>
     apps.find((a) => a.pkg === pkg)?.label ?? pkg ?? 'unknown'
@@ -874,13 +1122,18 @@ export default function App() {
     if (!selected) return
     const sessionId = crypto.randomUUID()
     const name = `${app.label} — recorded ${new Date().toLocaleTimeString()}`
-    setTab('recorder')
-    setActiveSession({
+    const session: ActiveSession = {
       id: sessionId,
       appPackage: app.pkg,
       appLabel: app.label,
-      name
-    })
+      name,
+      ownerId: adminInfo?.id,
+      ownerName: adminInfo?.name
+    }
+    recordingByDeviceRef.current[selected.id] = session
+    activeSessionRef.current = session
+    setTab('recorder')
+    setActiveSession(session)
     setRecordEvents([])
     setRecording(true)
     sendCmd(
@@ -896,6 +1149,8 @@ export default function App() {
   const stopRecording = () => {
     if (!selected) return
     const session = activeSession
+    delete recordingByDeviceRef.current[selected.id]
+    activeSessionRef.current = null
     setRecording(false)
     setActiveSession(null)
     sendCmd(
@@ -954,10 +1209,15 @@ export default function App() {
   }
 
   const saveMacro = () => {
+    if (pendingEditorSaveRef.current) return
     try {
       const parsed = JSON.parse(macroDraft)
       if (!parsed.name || !Array.isArray(parsed.steps)) {
         throw new Error('"name" and "steps" are required')
+      }
+      pendingEditorSaveRef.current = {
+        id: parsed.id ?? null,
+        isNew: !parsed.id
       }
       sendRaw({ t: 'macroSave', macro: parsed })
       setMacroError(null)
@@ -966,7 +1226,29 @@ export default function App() {
     }
   }
 
+  const updateMacroDraft = (value: string) => {
+    setMacroDraft(value)
+    setMacroDirty(true)
+    macroDirtyRef.current = true
+  }
+
+  const openNewMacro = () => {
+    editingMacroIdRef.current = NEW_MACRO_ID
+    setEditingMacroId(NEW_MACRO_ID)
+    pendingEditorSaveRef.current = null
+    macroDirtyRef.current = false
+    setMacroDirty(false)
+    setMacroDraft(DEFAULT_MACRO)
+    setMacroError(null)
+    setMacroEditorOpen(true)
+  }
+
   const editMacro = (macro: Macro) => {
+    editingMacroIdRef.current = macro.id
+    setEditingMacroId(macro.id)
+    pendingEditorSaveRef.current = null
+    macroDirtyRef.current = false
+    setMacroDirty(false)
     setMacroDraft(JSON.stringify(macro, null, 2))
     setMacroError(null)
     setMacroEditorOpen(true)
@@ -1038,13 +1320,14 @@ export default function App() {
   }
 
   const submitPrompt = () => {
-    if (!prompt) return
+    if (!prompt || !canAnswerPrompt) return
     sendCmd(
       prompt.deviceId,
       'promptResult',
       { promptId: prompt.promptId, value: promptValue },
       false
     )
+    promptRef.current = null
     setPrompt(null)
     setPromptValue('')
   }
@@ -1150,6 +1433,11 @@ export default function App() {
       deviceId: selected?.id,
       steps
     }
+    editingMacroIdRef.current = NEW_MACRO_ID
+    setEditingMacroId(NEW_MACRO_ID)
+    pendingEditorSaveRef.current = null
+    macroDirtyRef.current = true
+    setMacroDirty(true)
     setMacroDraft(JSON.stringify(draft, null, 2))
     setMacroError(null)
     setTab('recorded')
@@ -1189,6 +1477,8 @@ export default function App() {
       <DevicesPage
         devices={devices}
         connected={connected}
+        adminInfo={adminInfo}
+        admins={admins}
         onSelect={setSelectedId}
         onLogout={() => {
           void logout()
@@ -1259,6 +1549,26 @@ export default function App() {
         </div>
 
         <div className="sidebar-footer">
+          <div className="admin-presence">
+            <div className="sidebar-heading">
+              <span>Admins</span>
+              <span>{admins.length} online</span>
+            </div>
+            <div className="admin-presence-list">
+              {admins.map((item) => (
+                <span
+                  key={item.id}
+                  className={`admin-chip ${
+                    item.id === myAdminId ? 'you' : ''
+                  }`}
+                >
+                  <span className="status-dot online" />
+                  {item.name}
+                  {item.id === myAdminId ? ' (you)' : ''}
+                </span>
+              ))}
+            </div>
+          </div>
           <div className={`relay-status ${connected ? 'online' : ''}`}>
             <span className={`status-dot ${connected ? 'online' : ''}`} />
             {connected ? 'Relay connected' : 'Reconnecting…'}
@@ -1266,7 +1576,9 @@ export default function App() {
           <span className="relay-url">
             {WS_URL.replace(/^wss?:\/\//, '')}
           </span>
-          <span className="relay-note">Admin session · TLS</span>
+          <span className="relay-note">
+            {adminInfo ? `${adminInfo.name} · ` : ''}Admin session · TLS
+          </span>
           <button
             className="btn btn-ghost btn-small logout-button"
             onClick={() => {
@@ -1283,22 +1595,44 @@ export default function App() {
           <div className="alert alert-warning prompt-banner">
             <Icon name="alert" />
             <div className="alert-copy">
-              <strong>Verification required</strong>
+              <strong>
+                Verification required
+                {prompt.ownerName ? ` · ${prompt.ownerName}` : ''}
+              </strong>
               <span>
                 {prompt.message} · run {prompt.runId.slice(0, 8)}
+                {prompt.ownerName && prompt.ownerId !== myAdminId
+                  ? ` · ${prompt.ownerName}${
+                      promptOwnerOnline ? ' is answering' : ' is offline'
+                    }`
+                  : ''}
               </span>
             </div>
-            <input
-              className="input"
-              value={promptValue}
-              onChange={(event) => setPromptValue(event.target.value)}
-              placeholder="Enter OTP"
-              autoFocus
-            />
-            <button className="btn btn-primary" onClick={submitPrompt}>
-              Send code
-            </button>
-            <button className="btn btn-ghost" onClick={() => setPrompt(null)}>
+            {canAnswerPrompt ? (
+              <>
+                <input
+                  className="input"
+                  value={promptValue}
+                  onChange={(event) => setPromptValue(event.target.value)}
+                  placeholder="Enter OTP"
+                  autoFocus
+                />
+                <button className="btn btn-primary" onClick={submitPrompt}>
+                  Send code
+                </button>
+              </>
+            ) : (
+              <span className="prompt-owner-note">
+                {prompt.ownerName ?? 'Another admin'} is handling this prompt.
+              </span>
+            )}
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                promptRef.current = null
+                setPrompt(null)
+              }}
+            >
               Dismiss
             </button>
           </div>
@@ -1351,6 +1685,22 @@ export default function App() {
                     />
                     {selected.online ? 'Online' : 'Offline'}
                   </span>
+                  {adminInfo && (
+                    <span
+                      className="admin-pill"
+                      title={admins
+                        .map(
+                          (item) =>
+                            `${item.name}${item.id === myAdminId ? ' (you)' : ''}`
+                        )
+                        .join(', ')}
+                    >
+                      {adminInfo.name}
+                      {admins.length > 1
+                        ? ` · ${admins.length} admins online`
+                        : ''}
+                    </span>
+                  )}
                 </div>
                 <p className="page-subtitle">
                   {selected.name} · Android {selected.android ?? '?'} ·{' '}
@@ -1415,7 +1765,7 @@ export default function App() {
                   <Icon name="camera" />
                   Capture screen
                 </button>
-                {recording && (
+                {recording && recordingIsMine && (
                   <button className="btn btn-danger" onClick={stopRecording}>
                     <span className="status-dot" />
                     Stop recording
@@ -1596,6 +1946,7 @@ export default function App() {
                               key={app.pkg}
                               app={app}
                               disabled={runDisabled}
+                              recordDisabled={runDisabled || recording}
                               onOpen={() =>
                                 sendCmd(selected.id, 'launch', { pkg: app.pkg })
                               }
@@ -1665,11 +2016,7 @@ export default function App() {
                         </button>
                         <button
                           className="btn btn-primary"
-                          onClick={() => {
-                            setMacroDraft(DEFAULT_MACRO)
-                            setMacroError(null)
-                            setMacroEditorOpen(true)
-                          }}
+                          onClick={openNewMacro}
                         >
                           New macro
                         </button>
@@ -1742,7 +2089,8 @@ export default function App() {
                         <MacroEditorPanel
                           draft={macroDraft}
                           error={macroError}
-                          onDraft={setMacroDraft}
+                          dirty={macroDirty}
+                          onDraft={updateMacroDraft}
                           onSave={saveMacro}
                           onClose={() => setMacroEditorOpen(false)}
                         />
@@ -1867,7 +2215,8 @@ export default function App() {
                         <MacroEditorPanel
                           draft={macroDraft}
                           error={macroError}
-                          onDraft={setMacroDraft}
+                          dirty={macroDirty}
+                          onDraft={updateMacroDraft}
                           onSave={saveMacro}
                           onClose={() => setMacroEditorOpen(false)}
                         />
@@ -1885,6 +2234,8 @@ export default function App() {
                       activeSession?.appLabel ??
                       (activeSession ? 'ad-hoc session' : null)
                     }
+                    ownerName={activeSession?.ownerName}
+                    canStop={recordingIsMine}
                     onStop={stopRecording}
                     onClear={() => setRecordEvents([])}
                     onDraft={draftMacro}
@@ -2041,11 +2392,15 @@ function LoginPage({
 function DevicesPage({
   devices,
   connected,
+  adminInfo,
+  admins,
   onSelect,
   onLogout
 }: {
   devices: DeviceSummary[]
   connected: boolean
+  adminInfo: AdminRef | null
+  admins: AdminInfo[]
   onSelect: (id: string) => void
   onLogout: () => void
 }) {
@@ -2060,6 +2415,20 @@ function DevicesPage({
           </div>
         </div>
         <div className="devices-header-actions">
+          {adminInfo && (
+            <span
+              className="admin-pill"
+              title={admins
+                .map(
+                  (item) =>
+                    `${item.name}${item.id === adminInfo.id ? ' (you)' : ''}`
+                )
+                .join(', ')}
+            >
+              {adminInfo.name}
+              {admins.length > 1 ? ` · ${admins.length} admins online` : ''}
+            </span>
+          )}
           <span className={`relay-status ${connected ? 'online' : ''}`}>
             <span className={`status-dot ${connected ? 'online' : ''}`} />
             {connected ? 'Live' : 'Connecting…'}
@@ -2685,11 +3054,13 @@ function StatCard({
 function AppRow({
   app,
   disabled,
+  recordDisabled,
   onOpen,
   onRecord
 }: {
   app: AppInfo
   disabled: boolean
+  recordDisabled?: boolean
   onOpen: () => void
   onRecord: () => void
 }) {
@@ -2715,7 +3086,7 @@ function AppRow({
           title={`Record a macro for ${app.label}`}
           aria-label={`Record a macro for ${app.label}`}
           onClick={onRecord}
-          disabled={disabled}
+          disabled={disabled || recordDisabled === true}
         >
           Record
         </button>
@@ -4388,12 +4759,14 @@ function QuickUpiPayPanel({
 function MacroEditorPanel({
   draft,
   error,
+  dirty,
   onDraft,
   onSave,
   onClose
 }: {
   draft: string
   error: string | null
+  dirty?: boolean
   onDraft: (value: string) => void
   onSave: () => void
   onClose: () => void
@@ -4401,7 +4774,10 @@ function MacroEditorPanel({
   return (
     <div className="macro-editor-panel">
       <div className="editor-head">
-        <h3>JSON definition</h3>
+        <h3>
+          JSON definition
+          {dirty && <span className="editor-dirty"> · unsaved</span>}
+        </h3>
         <div className="panel-actions">
           <button className="btn btn-ghost btn-small" onClick={onClose}>
             Close
@@ -4650,6 +5026,8 @@ function RecorderPanel({
   events,
   appLabel,
   sessionLabel,
+  ownerName,
+  canStop,
   onStop,
   onClear,
   onDraft
@@ -4658,6 +5036,8 @@ function RecorderPanel({
   events: RecordEvent[]
   appLabel: (pkg?: string | null) => string
   sessionLabel: string | null
+  ownerName?: string
+  canStop?: boolean
   onStop: () => void
   onClear: () => void
   onDraft: () => void
@@ -4707,12 +5087,14 @@ function RecorderPanel({
           <h2>Recorder</h2>
           <span className="panel-sub">
             {recording
-              ? `Listening · ${sessionLabel ?? 'session'}`
+              ? `Listening · ${sessionLabel ?? 'session'}${
+                  ownerName && !canStop ? ` · ${ownerName}` : ''
+                }`
               : 'Idle · no session'}
           </span>
         </div>
         <div className="panel-actions">
-          {recording && (
+          {recording && canStop !== false && (
             <button className="btn btn-alert" onClick={onStop}>
               {sessionLabel ? 'Stop & save' : 'Stop recording'}
             </button>
@@ -4756,8 +5138,13 @@ function RecorderPanel({
           <span className="rec-dot" />
           <span>
             Recording <strong>{sessionLabel}</strong>
+            {ownerName && canStop === false ? ` · ${ownerName}` : ''}
           </span>
-          <span className="banner-hint">Leave the app or stop &amp; save.</span>
+          <span className="banner-hint">
+            {canStop === false
+              ? `${ownerName ?? 'Another admin'} owns this recording (view only).`
+              : 'Leave the app or stop & save.'}
+          </span>
         </div>
       )}
 
@@ -4877,7 +5264,8 @@ function RunsPanel({
                 <span className="run-name">{run.macroName}</span>
               </span>
               <span className="run-meta">
-                {run.steps.length} steps ·{' '}
+                {run.steps.length} steps
+                {run.ownerName ? ` · ${run.ownerName}` : ''} ·{' '}
                 {new Date(run.startedAt).toLocaleTimeString()}
               </span>
             </button>
@@ -4930,7 +5318,9 @@ function RunReport({
         <div>
           <h3>{run.macroName}</h3>
           <span className="panel-sub">
-            {run.deviceId} · {(duration / 1000).toFixed(1)}s ·{' '}
+            {run.deviceId}
+            {run.ownerName ? ` · by ${run.ownerName}` : ''} ·{' '}
+            {(duration / 1000).toFixed(1)}s ·{' '}
             {new Date(run.startedAt).toLocaleString()}
           </span>
         </div>

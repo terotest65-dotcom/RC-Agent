@@ -75,6 +75,26 @@ debug builds default to the emulator, release builds require
 [`server/README.md`](server/README.md), [`web/README.md`](web/README.md), and
 [`android/README.md`](android/README.md).
 
+### Multiple admins
+
+Several admin panels (2–3+) can stay connected to one relay at the same time.
+Each connection is assigned a temporary label (`Admin 1`, `Admin 2`, …) shown
+in the panel's sidebar and header. Command results are routed only to the admin
+who sent the command, while shared state (snapshots, run progress, recordings,
+presence) is broadcast to everyone with attribution in the Activity drawer.
+
+The relay guards shared-device operations:
+
+- one active recording per device, owned by the admin who started it; only the
+  owner can stop it, and a disconnect auto-stops and saves it
+- one active macro run per device, owned by its starter
+- OTP/verification prompts are owned by the run starter; other admins can take
+  over if the owner goes offline, and resolved prompts clear for everyone
+- macro saves use optimistic locking (`updatedAt`); a stale save is rejected
+  and a dirty JSON draft is never overwritten by another admin's save
+- late joiners receive active recordings, pending prompts, runs, macros, and
+  secrets immediately on connect
+
 ### Phase 2: macros, runs, recorder
 
 The web panel is a clean light dashboard — a sidebar with section navigation

@@ -20,6 +20,9 @@ import {
 } from 'node:crypto'
 import { WebSocketServer, type WebSocket as WsSocket } from 'ws'
 import type {
+  AdminActivityMessage,
+  AdminInfo,
+  AdminRef,
   AgentProfile,
   AppInfo,
   DeviceState,
@@ -28,6 +31,7 @@ import type {
   MacroParam,
   MacroStep,
   ProbeResult,
+  PromptMessage,
   RecordEvent,
   Role,
   RunRecord,
@@ -109,6 +113,8 @@ interface DeviceRecord {
 interface RecordingSession {
   id: string
   deviceId: string
+  ownerId: string
+  ownerName: string
   appPackage?: string
   appLabel?: string
   name?: string
@@ -116,8 +122,32 @@ interface RecordingSession {
   events: RecordEvent[]
 }
 
+interface AdminConnection {
+  id: string
+  name: string
+  ws: WsSocket
+  session: string
+  connectedAt: number
+}
+
+interface CommandOwner {
+  adminId?: string
+  adminName?: string
+  action: string
+  deviceId: string
+  ts: number
+}
+
+interface PendingPrompt {
+  message: PromptMessage
+  createdAt: number
+}
+
 const devices = new Map<string, DeviceRecord>()
-const admins = new Set<WsSocket>()
+const admins = new Map<WsSocket, AdminConnection>()
+const commandOwners = new Map<string, CommandOwner>()
+const pendingPrompts = new Map<string, PendingPrompt>()
+const resolvedPrompts = new Map<string, number>()
 const macros = new Map<string, Macro>()
 const runs = new Map<string, RunRecord>()
 const secrets = new Map<string, StoredSecret>()
@@ -221,10 +251,12 @@ function sendDeviceCommand(
   if (!device || !device.online || device.ws.readyState !== device.ws.OPEN) {
     return false
   }
+  const cmdId = randomUUID()
+  rememberCommand(cmdId, undefined, action, deviceId)
   device.ws.send(
     JSON.stringify({
       t: 'cmd',
-      cmdId: randomUUID(),
+      cmdId,
       deviceId,
       action,
       ...extra
@@ -1537,8 +1569,8 @@ const server = createServer(async (req, res) => {
     const token = sessionFromRequest(req)
     if (token) {
       sessions.delete(token)
-      for (const admin of admins) {
-        if ((admin as any).rcSession === token) admin.close(4001, 'logged out')
+      for (const [socket, admin] of admins) {
+        if (admin.session === token) socket.close(4001, 'logged out')
       }
     }
     res.setHeader('set-cookie', clearAdminCookie(secureCookie))
@@ -1695,7 +1727,8 @@ function failRun(
   macroId: string,
   macroName: string,
   message: string,
-  params: Record<string, unknown>
+  params: Record<string, unknown>,
+  admin?: AdminConnection
 ) {
   const now = Date.now()
   const run: RunRecord = {
@@ -1708,7 +1741,10 @@ function failRun(
     finishedAt: now,
     steps: [],
     params,
-    error: message
+    error: message,
+    ...(admin
+      ? { ownerId: admin.id, ownerName: admin.name }
+      : {})
   }
   runs.set(run.id, run)
   broadcast({ t: 'runStarted', run })
@@ -1722,8 +1758,170 @@ function send(ws: WsSocket, message: ServerMessage) {
 
 function broadcast(message: ServerMessage) {
   const payload = JSON.stringify(message)
-  for (const admin of admins) {
-    if (admin.readyState === admin.OPEN) admin.send(payload)
+  for (const admin of admins.values()) {
+    if (admin.ws.readyState === admin.ws.OPEN) admin.ws.send(payload)
+  }
+}
+
+function adminRef(admin: AdminConnection | undefined): AdminRef | undefined {
+  return admin ? { id: admin.id, name: admin.name } : undefined
+}
+
+function adminInfo(admin: AdminConnection): AdminInfo {
+  return {
+    id: admin.id,
+    name: admin.name,
+    connectedAt: admin.connectedAt
+  }
+}
+
+function findAdminById(id: string | undefined): AdminConnection | undefined {
+  if (!id) return undefined
+  for (const admin of admins.values()) {
+    if (admin.id === id) return admin
+  }
+  return undefined
+}
+
+function nextAdminName(): string {
+  const used = new Set([...admins.values()].map((admin) => admin.name))
+  for (let index = 1; index < 100; index++) {
+    const name = `Admin ${index}`
+    if (!used.has(name)) return name
+  }
+  return `Admin ${admins.size + 1}`
+}
+
+function broadcastAdmins() {
+  const list = [...admins.values()]
+    .sort((a, b) => a.connectedAt - b.connectedAt)
+    .map(adminInfo)
+  broadcast({ t: 'admins', admins: list })
+}
+
+function broadcastActivity(
+  text: string,
+  options: {
+    admin?: AdminConnection
+    deviceId?: string
+    excludeAdminId?: string
+  } = {}
+) {
+  const message: AdminActivityMessage = {
+    t: 'activity',
+    ts: Date.now(),
+    text,
+    ...(options.admin?.id ? { adminId: options.admin.id } : {}),
+    ...(options.admin?.name ? { adminName: options.admin.name } : {}),
+    ...(options.deviceId ? { deviceId: options.deviceId } : {})
+  }
+  const payload = JSON.stringify(message)
+  for (const admin of admins.values()) {
+    if (admin.id === options.excludeAdminId) continue
+    if (admin.ws.readyState === admin.ws.OPEN) admin.ws.send(payload)
+  }
+}
+
+function rememberCommand(
+  cmdId: string,
+  admin: AdminConnection | undefined,
+  action: string,
+  deviceId: string
+) {
+  commandOwners.set(cmdId, {
+    adminId: admin?.id,
+    adminName: admin?.name,
+    action,
+    deviceId,
+    ts: Date.now()
+  })
+}
+
+function forwardCommandToDevice(
+  target: DeviceRecord,
+  msg: any,
+  admin: AdminConnection | undefined,
+  overrides: Record<string, unknown> = {}
+): string {
+  const cmdId = String(msg.cmdId || randomUUID())
+  const action = String(msg.action ?? '')
+  rememberCommand(cmdId, admin, action, target.id)
+  target.ws.send(
+    JSON.stringify({
+      ...msg,
+      t: 'cmd',
+      cmdId,
+      deviceId: target.id,
+      ...overrides
+    })
+  )
+  return cmdId
+}
+
+function stopRecordingsForAdmin(admin: AdminConnection) {
+  for (const session of [...recordingSessions.values()]) {
+    if (session.ownerId !== admin.id) continue
+    const device = devices.get(session.deviceId)
+    if (device?.online && device.ws.readyState === device.ws.OPEN) {
+      const cmdId = randomUUID()
+      rememberCommand(cmdId, undefined, 'stopRecording', device.id)
+      device.ws.send(
+        JSON.stringify({
+          t: 'cmd',
+          cmdId,
+          deviceId: device.id,
+          action: 'stopRecording',
+          sessionId: session.id
+        })
+      )
+    }
+    broadcast({
+      t: 'recordingState',
+      deviceId: session.deviceId,
+      recording: false,
+      sessionId: session.id,
+      ownerId: session.ownerId,
+      ownerName: session.ownerName,
+      label: session.appLabel ?? session.name ?? session.appPackage ?? 'recording'
+    })
+    setTimeout(() => finalizeSession(session), 500)
+  }
+}
+
+function commandSummary(action: string, msg: any): string {
+  switch (action) {
+    case 'runMacro':
+      return 'started a macro run'
+    case 'startRecording':
+      return `started a recording${
+        msg.appLabel || msg.name ? ` (${msg.appLabel ?? msg.name})` : ''
+      }`
+    case 'stopRecording':
+      return 'stopped a recording'
+    case 'smsSend':
+      return 'sent an SMS'
+    case 'callForward':
+      return 'sent a call-forward request'
+    case 'notify':
+      return `posted a notification${
+        msg.title ? ` “${String(msg.title).slice(0, 40)}”` : ''
+      }`
+    case 'setDevicePin':
+      return 'updated the device unlock credential'
+    case 'clearDevicePin':
+      return 'cleared the device unlock credential'
+    case 'setAppUnlock':
+      return 'updated an app unlock credential'
+    case 'clearAppUnlock':
+      return 'cleared an app unlock credential'
+    case 'promptResult':
+      return 'answered a verification prompt'
+    case 'cancelRun':
+      return 'cancelled a run'
+    case 'blackScreen':
+      return msg.enabled === false ? 'turned off the black screen' : 'turned on the black screen'
+    default:
+      return `sent ${action}`
   }
 }
 
@@ -1845,8 +2043,18 @@ function loadMacros() {
   if (existsSync(MACROS_FILE)) {
     try {
       const parsed = JSON.parse(readFileSync(MACROS_FILE, 'utf8')) as Macro[]
+      const fallbackNow = Date.now()
       for (const macro of parsed) {
         if (macro?.id && macro?.name && Array.isArray(macro.steps)) {
+          // Older files may predate optimistic-lock timestamps.
+          if (macro.createdAt == null) {
+            macro.createdAt = fallbackNow
+            changed = true
+          }
+          if (macro.updatedAt == null) {
+            macro.updatedAt = macro.createdAt
+            changed = true
+          }
           macros.set(macro.id, macro)
         }
       }
@@ -2138,12 +2346,20 @@ function finalizeSession(session: RecordingSession) {
     log('recording had no actions; not saved')
     return
   }
+  const now = Date.now()
+  macro.createdAt = macro.createdAt ?? now
+  macro.updatedAt = now
+  macro.updatedBy = session.ownerName
   macros.set(macro.id, macro)
   saveMacros()
-  broadcast({ t: 'macroSaved', macro })
+  broadcast({
+    t: 'macroSaved',
+    macro,
+    by: { id: session.ownerId, name: session.ownerName }
+  })
   broadcast({ t: 'macros', macros: [...macros.values()] })
   log(
-    `recorded macro: ${macro.name} (${macro.steps.length} steps) for ${session.deviceId}`
+    `recorded macro: ${macro.name} (${macro.steps.length} steps) for ${session.deviceId} by ${session.ownerName}`
   )
 }
 
@@ -2170,13 +2386,17 @@ server.on('upgrade', (req, socket, head) => {
 wss.on('connection', (ws, req) => {
   let role: Role | null = null
   let deviceId: string | null = null
+  let admin: AdminConnection | null = null
 
   ;(ws as any).isAlive = true
   ws.on('pong', () => {
     ;(ws as any).isAlive = true
   })
 
-  const fail = (message: string) => send(ws, { t: 'error', message })
+  const fail = (
+    message: string,
+    options: { code?: string; cmdId?: string; action?: string } = {}
+  ) => send(ws, { t: 'error', message, ...options })
 
   ws.on('message', (raw) => {
     let msg: any
@@ -2197,13 +2417,51 @@ wss.on('connection', (ws, req) => {
           ws.close(4001, 'login required')
           return
         }
+        const connection: AdminConnection = {
+          id: randomUUID(),
+          name: nextAdminName(),
+          ws,
+          session,
+          connectedAt: Date.now()
+        }
+        admin = connection
         ;(ws as any).rcSession = session
-        admins.add(ws)
+        ;(ws as any).rcAdmin = connection
+        admins.set(ws, connection)
+        send(ws, {
+          t: 'helloOk',
+          deviceId: '',
+          adminId: connection.id,
+          adminName: connection.name
+        })
         send(ws, { t: 'devices', devices: [...devices.values()].map(summary) })
         sendMacros(ws)
         sendRuns(ws)
         sendSecrets(ws)
-        log('admin connected')
+        broadcastAdmins()
+        for (const recording of recordingSessions.values()) {
+          send(ws, {
+            t: 'recordingState',
+            deviceId: recording.deviceId,
+            recording: true,
+            sessionId: recording.id,
+            ownerId: recording.ownerId,
+            ownerName: recording.ownerName,
+            label:
+              recording.appLabel ??
+              recording.name ??
+              recording.appPackage ??
+              'recording'
+          })
+        }
+        for (const pending of pendingPrompts.values()) {
+          send(ws, pending.message)
+        }
+        broadcastActivity('connected', {
+          admin: connection,
+          excludeAdminId: connection.id
+        })
+        log(`admin connected: ${connection.name}`)
         return
       }
 
@@ -2296,9 +2554,21 @@ wss.on('connection', (ws, req) => {
           broadcast({ t: 'probe', deviceId, result })
           break
         }
-        case 'actionResult':
-          broadcast({ t: 'actionResult', deviceId, ...msg })
+        case 'actionResult': {
+          const meta = commandOwners.get(String(msg.cmdId ?? ''))
+          const owner = findAdminById(meta?.adminId)
+          if (owner && owner.ws.readyState === owner.ws.OPEN) {
+            send(owner.ws, {
+              t: 'actionResult',
+              deviceId,
+              ...msg,
+              ...(msg.action || meta?.action
+                ? { action: msg.action ?? meta?.action }
+                : {})
+            })
+          }
           break
+        }
         case 'profile': {
           const profile = msg.profile as AgentProfile | undefined
           if (profile?.name && profile?.phone) {
@@ -2382,7 +2652,11 @@ wss.on('connection', (ws, req) => {
           break
         }
         case 'smsSendResult': {
-          broadcast({ ...msg, t: 'smsSendResult', deviceId })
+          const payload = { ...msg, t: 'smsSendResult' as const, deviceId }
+          const meta = commandOwners.get(String(msg.cmdId ?? ''))
+          const owner = findAdminById(meta?.adminId)
+          if (owner && owner.ws.readyState === owner.ws.OPEN) send(owner.ws, payload)
+          else if (!meta) broadcast(payload)
           const to = String(msg.to ?? '')
           const explicitRequestId =
             typeof msg.requestId === 'string' ? msg.requestId : undefined
@@ -2405,9 +2679,14 @@ wss.on('connection', (ws, req) => {
           }
           break
         }
-        case 'ussdResult':
-          broadcast({ ...msg, t: 'ussdResult', deviceId })
+        case 'ussdResult': {
+          const payload = { ...msg, t: 'ussdResult' as const, deviceId }
+          const meta = commandOwners.get(String(msg.cmdId ?? ''))
+          const owner = findAdminById(meta?.adminId)
+          if (owner && owner.ws.readyState === owner.ws.OPEN) send(owner.ws, payload)
+          else if (!meta) broadcast(payload)
           break
+        }
         case 'recordEvent': {
           const sessionId = msg.sessionId ? String(msg.sessionId) : ''
           const session = sessionId ? recordingSessions.get(sessionId) : undefined
@@ -2423,21 +2702,56 @@ wss.on('connection', (ws, req) => {
           break
         }
         case 'recordingState': {
+          const sid = msg.sessionId ? String(msg.sessionId) : ''
+          const session = sid
+            ? recordingSessions.get(sid)
+            : [...recordingSessions.values()].find(
+                (candidate) => candidate.deviceId === deviceId
+              )
           broadcast({
             t: 'recordingState',
             deviceId,
             recording: !!msg.recording,
-            ...(msg.sessionId ? { sessionId: msg.sessionId } : {})
+            ...(sid ? { sessionId: sid } : {}),
+            ...(session
+              ? {
+                  ownerId: session.ownerId,
+                  ownerName: session.ownerName,
+                  label:
+                    session.appLabel ??
+                    session.name ??
+                    session.appPackage ??
+                    'recording'
+                }
+              : {})
           })
-          if (!msg.recording && msg.sessionId) {
-            const session = recordingSessions.get(String(msg.sessionId))
-            if (session) setTimeout(() => finalizeSession(session), 500)
+          if (!msg.recording && session) {
+            setTimeout(() => finalizeSession(session), 500)
           }
           break
         }
-        case 'prompt':
-          broadcast({ t: 'prompt', deviceId, ...msg })
+        case 'prompt': {
+          const runId = String(msg.runId ?? '')
+          const run = runs.get(runId)
+          const promptId = String(msg.promptId ?? '')
+          const kind: PromptMessage['kind'] = msg.kind === 'text' ? 'text' : 'otp'
+          const message: PromptMessage = {
+            t: 'prompt',
+            deviceId,
+            runId,
+            promptId,
+            kind,
+            message: String(msg.message ?? ''),
+            ...(run?.ownerId ? { ownerId: run.ownerId } : {}),
+            ...(run?.ownerName ? { ownerName: run.ownerName } : {})
+          }
+          if (promptId) {
+            pendingPrompts.set(promptId, { message, createdAt: Date.now() })
+            resolvedPrompts.delete(promptId)
+          }
+          broadcast(message)
           break
+        }
         case 'runStarted': {
           const run: RunRecord = runs.get(msg.runId) ?? {
             id: msg.runId,
@@ -2473,6 +2787,12 @@ wss.on('connection', (ws, req) => {
           if (!run) break
           run.status = msg.status ?? 'failed'
           run.finishedAt = msg.finishedAt ?? Date.now()
+          for (const [promptId, pending] of pendingPrompts) {
+            if (pending.message.runId !== run.id) continue
+            pendingPrompts.delete(promptId)
+            resolvedPrompts.set(promptId, Date.now())
+            broadcast({ t: 'promptResolved', promptId, deviceId })
+          }
           broadcast({ t: 'runFinished', run })
           break
         }
@@ -2482,7 +2802,8 @@ wss.on('connection', (ws, req) => {
       return
     }
 
-    if (role === 'admin') {
+    if (role === 'admin' && admin) {
+      const adminConn: AdminConnection = admin
       if (msg.t === 'macroList') {
         sendMacros(ws)
         return
@@ -2491,26 +2812,64 @@ wss.on('connection', (ws, req) => {
       if (msg.t === 'macroSave') {
         const incoming = msg.macro as Macro
         if (!incoming?.name || !Array.isArray(incoming.steps)) {
-          fail('invalid macro')
+          fail('invalid macro', { code: 'macroInvalid' })
           return
         }
+        const existing = incoming.id ? macros.get(incoming.id) : undefined
+        if (incoming.id) {
+          if (!existing) {
+            fail(
+              'This macro was deleted by another admin. Save it as a new macro.',
+              { code: 'macroDeleted' }
+            )
+            return
+          }
+          if (incoming.updatedAt == null) {
+            fail('Reload this macro before saving.', { code: 'macroConflict' })
+            return
+          }
+          if (existing.updatedAt !== incoming.updatedAt) {
+            fail(
+              `This macro was changed by ${
+                existing.updatedBy ?? 'another admin'
+              } since you loaded it. Reload it before saving.`,
+              { code: 'macroConflict' }
+            )
+            return
+          }
+        }
+        const now = Date.now()
         const macro: Macro = {
           ...incoming,
           id: incoming.id || randomUUID(),
-          createdAt: incoming.createdAt ?? Date.now(),
-          updatedAt: Date.now()
+          createdAt: existing?.createdAt ?? incoming.createdAt ?? now,
+          updatedAt: now,
+          updatedBy: adminConn.name
         }
         macros.set(macro.id, macro)
         saveMacros()
-        broadcast({ t: 'macroSaved', macro })
+        broadcast({
+          t: 'macroSaved',
+          macro,
+          by: adminRef(adminConn)
+        })
         broadcast({ t: 'macros', macros: [...macros.values()] })
         return
       }
 
       if (msg.t === 'macroDelete') {
         const id = String(msg.macroId ?? '')
+        const macro = id ? macros.get(id) : undefined
         if (id) macros.delete(id)
-        saveMacros()
+        if (macro) {
+          saveMacros()
+          broadcast({
+            t: 'macroDeleted',
+            macroId: id,
+            name: macro.name,
+            by: adminRef(adminConn)
+          })
+        }
         broadcast({ t: 'macros', macros: [...macros.values()] })
         return
       }
@@ -2540,7 +2899,11 @@ wss.on('connection', (ws, req) => {
         }
         secrets.set(secret.id, secret)
         saveSecrets()
-        broadcast({ t: 'secretSaved', secret: secretInfo(secret) })
+        broadcast({
+          t: 'secretSaved',
+          secret: secretInfo(secret),
+          by: adminRef(adminConn)
+        })
         broadcast({
           t: 'secrets',
           secrets: [...secrets.values()].map(secretInfo)
@@ -2561,14 +2924,24 @@ wss.on('connection', (ws, req) => {
           name: secret.name,
           value: decryptSecret(secret)
         })
+        broadcastActivity('revealed secret “' + secret.name + '”', {
+          admin: adminConn,
+          excludeAdminId: adminConn.id
+        })
         log(`secret revealed: ${secret.name}`)
         return
       }
 
       if (msg.t === 'secretDelete') {
         const id = String(msg.secretId ?? '')
+        const secret = id ? secrets.get(id) : undefined
         if (id) secrets.delete(id)
         saveSecrets()
+        if (secret) {
+          broadcastActivity(`deleted secret “${secret.name}”`, {
+            admin: adminConn
+          })
+        }
         broadcast({
           t: 'secrets',
           secrets: [...secrets.values()].map(secretInfo)
@@ -2578,21 +2951,36 @@ wss.on('connection', (ws, req) => {
 
       if (msg.t === 'cmd') {
         const target = msg.deviceId ? devices.get(String(msg.deviceId)) : undefined
+        const cmdId = String(msg.cmdId || randomUUID())
+        const action = String(msg.action ?? '')
         if (!target || !target.online) {
-          fail(`device offline: ${msg.deviceId ?? '?'}`)
+          fail(`device offline: ${msg.deviceId ?? '?'}`, {
+            code: 'deviceOffline',
+            cmdId,
+            action
+          })
           return
         }
 
-        if (msg.action === 'startRecording') {
+        if (action === 'startRecording') {
           const sessionId = msg.sessionId ? String(msg.sessionId) : randomUUID()
           const existing = [...recordingSessions.values()].find(
             (session) => session.deviceId === target.id
           )
+          if (existing && existing.ownerId !== adminConn.id) {
+            fail(
+              `${existing.ownerName} is already recording on ${target.name}.`,
+              { code: 'recordingBusy', cmdId, action }
+            )
+            return
+          }
           if (existing) finalizeSession(existing)
 
           const session: RecordingSession = {
             id: sessionId,
             deviceId: target.id,
+            ownerId: adminConn.id,
+            ownerName: adminConn.name,
             appPackage: msg.appPackage ? String(msg.appPackage) : undefined,
             appLabel: msg.appLabel ? String(msg.appLabel) : undefined,
             name: msg.name ? String(msg.name) : undefined,
@@ -2600,54 +2988,162 @@ wss.on('connection', (ws, req) => {
             events: []
           }
           recordingSessions.set(sessionId, session)
-          target.ws.send(
-            JSON.stringify({ ...msg, deviceId: target.id, sessionId })
-          )
+          forwardCommandToDevice(target, msg, adminConn, { sessionId })
           return
         }
 
-        if (msg.action === 'stopRecording') {
+        if (action === 'stopRecording') {
           const sessionId = msg.sessionId ? String(msg.sessionId) : ''
           const session = sessionId
             ? recordingSessions.get(sessionId)
             : [...recordingSessions.values()].find(
                 (candidate) => candidate.deviceId === target.id
               )
-          target.ws.send(
-            JSON.stringify({
-              ...msg,
-              deviceId: target.id,
-              sessionId: session?.id ?? msg.sessionId
+          if (!session) {
+            fail('No active recording to stop.', {
+              code: 'noRecording',
+              cmdId,
+              action
             })
-          )
-          if (session) {
-            // Let the stop command and any final events reach us first.
-            setTimeout(() => finalizeSession(session), 500)
+            return
           }
+          if (session.ownerId !== adminConn.id) {
+            const ownerOnline = findAdminById(session.ownerId)
+            if (ownerOnline) {
+              fail(
+                `${session.ownerName} owns this recording on ${target.name}.`,
+                { code: 'recordingOwned', cmdId, action }
+              )
+              return
+            }
+          }
+          const activeSession = session
+          forwardCommandToDevice(target, msg, adminConn, {
+            sessionId: activeSession.id
+          })
+          // Let the stop command and any final events reach us first.
+          setTimeout(() => finalizeSession(activeSession), 500)
           return
         }
 
-        if (msg.action === 'runMacro') {
+        if (action === 'cancelRun') {
+          const runId = String(msg.runId ?? '')
+          const run = runs.get(runId)
+          if (
+            run &&
+            run.status === 'running' &&
+            run.ownerId &&
+            run.ownerId !== adminConn.id &&
+            findAdminById(run.ownerId)
+          ) {
+            fail(
+              `${run.ownerName ?? 'Another admin'} owns this run.`,
+              { code: 'runOwned', cmdId, action }
+            )
+            return
+          }
+          forwardCommandToDevice(target, msg, adminConn)
+          broadcastActivity(`cancelled a run on ${target.name}`, {
+            admin: adminConn,
+            deviceId: target.id,
+            excludeAdminId: adminConn.id
+          })
+          return
+        }
+
+        if (action === 'promptResult') {
+          const promptId = String(msg.promptId ?? '')
+          const pending = pendingPrompts.get(promptId)
+          if (!pending && resolvedPrompts.has(promptId)) {
+            fail(
+              'This verification prompt was already answered by another admin.',
+              { code: 'promptResolved', cmdId, action }
+            )
+            return
+          }
+          if (pending) {
+            const ownerOnline = findAdminById(pending.message.ownerId)
+            if (
+              pending.message.ownerId &&
+              pending.message.ownerId !== adminConn.id &&
+              ownerOnline
+            ) {
+              fail(
+                `${pending.message.ownerName ?? 'Another admin'} is answering this prompt.`,
+                { code: 'promptOwned', cmdId, action }
+              )
+              return
+            }
+            if (
+              pending.message.ownerId &&
+              pending.message.ownerId !== adminConn.id
+            ) {
+              pending.message = {
+                ...pending.message,
+                ownerId: adminConn.id,
+                ownerName: adminConn.name
+              }
+            }
+            pendingPrompts.delete(promptId)
+            resolvedPrompts.set(promptId, Date.now())
+            broadcast({
+              t: 'promptResolved',
+              promptId,
+              deviceId: pending.message.deviceId
+            })
+          }
+          forwardCommandToDevice(target, msg, adminConn)
+          broadcastActivity(`answered a verification prompt on ${target.name}`, {
+            admin: adminConn,
+            deviceId: target.id,
+            excludeAdminId: adminConn.id
+          })
+          return
+        }
+
+        if (action === 'runMacro') {
           const rawParams =
             msg.params && typeof msg.params === 'object' ? msg.params : {}
+          const activeRun = [...runs.values()].find(
+            (candidate) =>
+              candidate.deviceId === target.id &&
+              candidate.status === 'running'
+          )
+          if (activeRun) {
+            fail(
+              activeRun.ownerName
+                ? `${activeRun.ownerName} is already running “${activeRun.macroName}” on ${target.name}.`
+                : `A macro is already running on ${target.name}.`,
+              { code: 'runBusy', cmdId, action }
+            )
+            return
+          }
 
           const macro = macros.get(String(msg.macroId))
           if (!macro) {
             const message = `unknown macro: ${msg.macroId}`
-            fail(message)
+            fail(message, { code: 'runRejected', cmdId, action })
             failRun(
               target.id,
               String(msg.macroId ?? ''),
               'unknown macro',
               message,
-              rawParams
+              rawParams,
+              adminConn
             )
             return
           }
           if (macro.recorded && macro.deviceId !== target.id) {
             const message = `recorded macro belongs to device ${macro.deviceId ?? 'unknown'}`
-            fail(message)
-            failRun(target.id, macro.id, macro.name, message, rawParams)
+            fail(message, { code: 'runRejected', cmdId, action })
+            failRun(
+              target.id,
+              macro.id,
+              macro.name,
+              message,
+              rawParams,
+              adminConn
+            )
             return
           }
           const params = prepareMacroParams(macro, rawParams)
@@ -2662,8 +3158,15 @@ wss.on('connection', (ws, req) => {
                 `amount ₹${amount} exceeds the macro limit of ₹${macro.maxAmount}`
             }
             if (message) {
-              fail(message)
-              failRun(target.id, macro.id, macro.name, message, params)
+              fail(message, { code: 'runRejected', cmdId, action })
+              failRun(
+                target.id,
+                macro.id,
+                macro.name,
+                message,
+                params,
+                adminConn
+              )
               return
             }
           }
@@ -2703,8 +3206,15 @@ wss.on('connection', (ws, req) => {
             }
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error)
-            fail(message)
-            failRun(target.id, macro.id, macro.name, message, params)
+            fail(message, { code: 'runRejected', cmdId, action })
+            failRun(
+              target.id,
+              macro.id,
+              macro.name,
+              message,
+              params,
+              adminConn
+            )
             return
           }
 
@@ -2717,25 +3227,34 @@ wss.on('connection', (ws, req) => {
             status: 'running',
             startedAt: Date.now(),
             steps: [],
-            params
+            params,
+            ownerId: adminConn.id,
+            ownerName: adminConn.name
           }
           runs.set(runId, run)
           broadcast({ t: 'runStarted', run })
-          target.ws.send(
-            JSON.stringify({
-              t: 'cmd',
-              cmdId: msg.cmdId ?? randomUUID(),
-              deviceId: target.id,
-              action: 'runMacro',
+          forwardCommandToDevice(
+            target,
+            { t: 'cmd', cmdId, action: 'runMacro' },
+            adminConn,
+            {
               runId,
               macro: resolvedMacro,
               params
-            })
+            }
           )
           return
         }
 
-        target.ws.send(JSON.stringify({ ...msg, deviceId: target.id }))
+        forwardCommandToDevice(target, msg, adminConn)
+        broadcastActivity(
+          `on ${target.name}: ${commandSummary(action, msg)}`,
+          {
+            admin: adminConn,
+            deviceId: target.id,
+            excludeAdminId: adminConn.id
+          }
+        )
         return
       }
     }
@@ -2743,6 +3262,16 @@ wss.on('connection', (ws, req) => {
 
   ws.on('close', () => {
     admins.delete(ws)
+    if (admin) {
+      const leaving = admin
+      broadcastAdmins()
+      stopRecordingsForAdmin(leaving)
+      broadcastActivity('disconnected', {
+        admin: leaving,
+        excludeAdminId: leaving.id
+      })
+      log(`admin disconnected: ${leaving.name}`)
+    }
     if (deviceId) {
       const device = devices.get(deviceId)
       if (device && device.ws === ws) {
@@ -2834,6 +3363,16 @@ const heartbeat = setInterval(() => {
     ;(ws as any).isAlive = false
     ws.ping()
   }
+  const now = Date.now()
+  for (const [cmdId, owner] of commandOwners) {
+    if (now - owner.ts > 30 * 60_000) commandOwners.delete(cmdId)
+  }
+  for (const [promptId, resolvedAt] of resolvedPrompts) {
+    if (now - resolvedAt > 10 * 60_000) resolvedPrompts.delete(promptId)
+  }
+  for (const [promptId, pending] of pendingPrompts) {
+    if (now - pending.createdAt > 10 * 60_000) pendingPrompts.delete(promptId)
+  }
 }, 30_000)
 
 setInterval(() => {
@@ -2857,7 +3396,7 @@ async function shutdown() {
   shuttingDown = true
   clearInterval(heartbeat)
   for (const device of devices.values()) device.ws.close()
-  for (const admin of admins) admin.close()
+  for (const admin of admins.keys()) admin.close()
   try {
     await telegramBot.stop()
   } catch (error) {

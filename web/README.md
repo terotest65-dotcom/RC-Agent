@@ -83,6 +83,14 @@ There is no approval step or separate operator login.
   the list parses the latest bank/payment SMS into Debit, Credit, and Balance
   entries with source, account last-4, time, and the latest known balance.
   Parsing is heuristic and read-only.
+- **Admin panel** — multiple admin connections can stay open at once. A
+  connection gets a temporary `Admin N` label; presence is shown in the sidebar
+  and topbar. Each admin has their own pending-command/busy state, sees
+  attributed Activity entries from other admins, and receives their own command
+  and SMS results. A device allows one active macro run and one recording at a
+  time; recording/run/prompt ownership and macro edit conflicts are enforced by
+  the relay. If the recording owner disconnects, the relay stops and saves the
+  recording.
 - **Send SMS** — pick a line, enter a recipient and body, send directly from
   the device. Results appear next to the form.
 

@@ -3,6 +3,29 @@
 
 export type Role = 'device' | 'admin'
 
+export interface AdminRef {
+  id: string
+  name: string
+}
+
+export interface AdminInfo extends AdminRef {
+  connectedAt: number
+}
+
+export interface AdminsMessage {
+  t: 'admins'
+  admins: AdminInfo[]
+}
+
+export interface AdminActivityMessage {
+  t: 'activity'
+  ts: number
+  text: string
+  adminId?: string
+  adminName?: string
+  deviceId?: string
+}
+
 export interface HelloMessage {
   t: 'hello'
   role: Role
@@ -210,11 +233,19 @@ export interface ProbeMessage {
 export interface ErrorMessage {
   t: 'error'
   message: string
+  /** Machine-readable reason for errors that need special UI handling. */
+  code?: string
+  /** Present when the error rejects a forwarded command. */
+  cmdId?: string
+  action?: string
 }
 
 export interface HelloOkMessage {
   t: 'helloOk'
   deviceId: string
+  /** Present for an authenticated admin connection. */
+  adminId?: string
+  adminName?: string
 }
 
 export interface Selector {
@@ -331,6 +362,8 @@ export interface Macro {
   recorded?: boolean
   /** Device that recorded this macro. Recorded macros only show on that device. */
   deviceId?: string
+  /** Display name of the admin who last saved this macro. */
+  updatedBy?: string
   createdAt?: number
   updatedAt?: number
 }
@@ -360,6 +393,9 @@ export interface RunRecord {
   steps: RunStep[]
   params?: Record<string, unknown>
   error?: string | null
+  /** Admin that started the run. */
+  ownerId?: string
+  ownerName?: string
 }
 
 export interface RecordEvent {
@@ -389,6 +425,14 @@ export interface MacrosMessage {
 export interface MacroSavedMessage {
   t: 'macroSaved'
   macro: Macro
+  by?: AdminRef
+}
+
+export interface MacroDeletedMessage {
+  t: 'macroDeleted'
+  macroId: string
+  name?: string
+  by?: AdminRef
 }
 
 export interface RunsMessage {
@@ -424,6 +468,9 @@ export interface RecordingStateMessage {
   deviceId: string
   recording: boolean
   sessionId?: string
+  ownerId?: string
+  ownerName?: string
+  label?: string
 }
 
 export interface PromptMessage {
@@ -433,6 +480,14 @@ export interface PromptMessage {
   promptId: string
   kind: 'otp' | 'text'
   message: string
+  ownerId?: string
+  ownerName?: string
+}
+
+export interface PromptResolvedMessage {
+  t: 'promptResolved'
+  promptId: string
+  deviceId?: string
 }
 
 export interface SecretInfo {
@@ -449,6 +504,7 @@ export interface SecretsMessage {
 export interface SecretSavedMessage {
   t: 'secretSaved'
   secret: SecretInfo
+  by?: AdminRef
 }
 
 export interface SecretRevealedMessage {
@@ -485,6 +541,7 @@ export interface SmsSendResultMessage {
   error?: string | null
   /** Echoed from smsSend commands so async callers can correlate results. */
   requestId?: string
+  cmdId?: string
 }
 
 export interface UssdResultMessage {
@@ -494,9 +551,12 @@ export interface UssdResultMessage {
   code: string
   response?: string | null
   error?: string | null
+  cmdId?: string
 }
 
 export type ServerMessage =
+  | AdminsMessage
+  | AdminActivityMessage
   | DevicesMessage
   | DeviceMessage
   | AppsMessage
@@ -508,6 +568,7 @@ export type ServerMessage =
   | HelloOkMessage
   | MacrosMessage
   | MacroSavedMessage
+  | MacroDeletedMessage
   | RunsMessage
   | RunStartedMessage
   | RunStepMessage
@@ -515,6 +576,7 @@ export type ServerMessage =
   | RecordEventMessage
   | RecordingStateMessage
   | PromptMessage
+  | PromptResolvedMessage
   | SecretsMessage
   | SecretSavedMessage
   | SecretRevealedMessage

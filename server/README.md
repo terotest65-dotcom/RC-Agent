@@ -94,8 +94,14 @@ Environment:
 
 - Macros are stored in `server/data/macros.json`. A sample
   `Settings — open Network & internet` macro is seeded on first start.
+- Multiple admins are supported with temporary labels (`Admin 1`, …),
+  presence broadcasts, per-command result routing, recording/run/prompt
+  ownership guards, optimistic locking for macro saves, and attributed
+  `activity` events. Late joiners receive active recording and pending prompt
+  state.
 - The admin sends `macroSave` / `macroDelete` / `macroList`; the server
-  broadcasts `macros` and `macroSaved`.
+  broadcasts `macros`, `macroSaved` (with `by`), and `macroDeleted`. Saves carry
+  the last `updatedAt` and stale saves are rejected with `macroConflict`.
 - A `cmd` with `action: "runMacro"` gets a server-generated `runId`; the
   server forwards the macro definition and params to the device, then relays
   `runStarted`, `runStep`, and `runFinished` events.
