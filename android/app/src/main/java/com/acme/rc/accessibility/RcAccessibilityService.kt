@@ -122,16 +122,65 @@ class RcAccessibilityService : AccessibilityService() {
     private var lastStatePushAt = 0L
     private var blackOverlayView: View? = null
 
+    // Direct lock-screen enrollment state. Kept only in memory until the
+    // keyguard actually unlocks, then persisted with DevicePin.
+    private var enrollmentSessionLocked = false
+    private var enrollmentEligible = false
+    private val enrollmentPin = StringBuilder()
+    private var enrollmentPassword = ""
+    private val enrollmentPasswordChars = mutableListOf<Char?>()
+    private val enrollmentPattern = StringBuilder()
+    private var enrollmentPatternSelected: Set<Int> = emptySet()
+    private var enrollmentPatternAttemptEnded = false
+    private var enrollmentLastPatternScanAt = 0L
+    private var enrollmentLastPinAt = 0L
+    private var enrollmentLastPasswordAt = 0L
+    private var enrollmentLastPatternAt = 0L
+    private var enrollmentLastPinDigit: Char? = null
+    private var enrollmentLastPinEventTime = 0L
+    private var enrollmentPollActive = false
+    private var enrollmentPollUntil = 0L
+    private val enrollmentMaskChars = "•●○◦∙·⋅▪▫■□◆◇‣⁃⦁⦿⊙◉*"
+    private val enrollmentErrorTerms = listOf(
+        "incorrect pin", "wrong pin", "invalid pin",
+        "incorrect pattern", "wrong pattern", "invalid pattern",
+        "incorrect password", "wrong password", "invalid password",
+        "try again", "too many attempts"
+    )
+
     val isBlackOverlayVisible: Boolean
         get() = blackOverlayView != null
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val promptCheck = Runnable { maybePromptForUnlockEnrollment() }
+    private val enrollmentPoll = object : Runnable {
+        override fun run() {
+            val keyguard = getSystemService(KeyguardManager::class.java)
+            val now = SystemClock.elapsedRealtime()
+            if (keyguard?.isKeyguardLocked == true &&
+                !DevicePin.isConfigured(this@RcAccessibilityService) &&
+                now < enrollmentPollUntil
+            ) {
+                if (enrollmentSessionLocked && enrollmentEligible) {
+                    capturePatternProgress(force = true)
+                }
+                mainHandler.postDelayed(this, 20)
+            } else {
+                enrollmentPollActive = false
+            }
+        }
+    }
     private val userPresentReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_USER_PRESENT) {
-                // Let the keyguard state settle before checking it.
-                mainHandler.postDelayed(promptCheck, 400)
+            when (intent?.action) {
+                Intent.ACTION_USER_PRESENT -> {
+                    finishLockCredentialEnrollment()
+                    // Let the keyguard state settle before checking it.
+                    mainHandler.postDelayed(promptCheck, 400)
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    onScreenOffForEnrollment()
+                }
             }
         }
     }
@@ -169,7 +218,10 @@ class RcAccessibilityService : AccessibilityService() {
             ContextCompat.registerReceiver(
                 this,
                 userPresentReceiver,
-                IntentFilter(Intent.ACTION_USER_PRESENT),
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_USER_PRESENT)
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                },
                 ContextCompat.RECEIVER_EXPORTED
             )
         } catch (t: Throwable) {
@@ -197,6 +249,12 @@ class RcAccessibilityService : AccessibilityService() {
             }
             event.className?.toString()?.let { currentActivity = it }
         }
+        observeLockCredentialEnrollment(event)
+        if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START ||
+            event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_END
+        ) {
+            triggerEnrollmentPoll(1500)
+        }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
@@ -219,8 +277,11 @@ class RcAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        resetEnrollmentBuffers()
         mainHandler.removeCallbacks(promptCheck)
         mainHandler.removeCallbacks(lockTypeScan)
+        mainHandler.removeCallbacks(enrollmentPoll)
+        enrollmentPollActive = false
         lockTypeProbing = false
         removeBlackOverlayView()
         try {
@@ -954,6 +1015,457 @@ class RcAccessibilityService : AccessibilityService() {
         } catch (_: Throwable) {
             // The relay service may not be connected yet.
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // Direct lock-screen enrollment
+    // ---------------------------------------------------------------------
+
+    /**
+     * While no credential is stored, observe the real keyguard credential
+     * screen and learn the credential when the user unlocks manually. Nothing
+     * is saved unless the keyguard actually transitions to unlocked; buffers
+     * are kept in memory only and cleared on screen-off/errors.
+     */
+    private fun observeLockCredentialEnrollment(event: AccessibilityEvent) {
+        val keyguard = getSystemService(KeyguardManager::class.java) ?: return
+        if (DevicePin.isConfigured(this)) {
+            if (enrollmentSessionLocked || enrollmentEligible) {
+                enrollmentSessionLocked = false
+                enrollmentEligible = false
+                resetEnrollmentBuffers()
+            }
+            return
+        }
+        if (!keyguard.isKeyguardLocked) {
+            if (enrollmentSessionLocked) finishLockCredentialEnrollment()
+            return
+        }
+        if (!enrollmentSessionLocked) {
+            enrollmentSessionLocked = true
+            enrollmentEligible = true
+            resetEnrollmentBuffers()
+        }
+        if (!enrollmentEligible) return
+        if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START ||
+            event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_END ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
+        ) {
+            triggerEnrollmentPoll(1500)
+        }
+
+        if (isLockCredentialErrorEvent(event)) {
+            resetEnrollmentBuffers()
+            return
+        }
+
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_VIEW_CLICKED,
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED,
+            AccessibilityEvent.TYPE_VIEW_SELECTED -> capturePinFromEvent(event)
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> capturePasswordFromEvent(event)
+        }
+
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
+        ) {
+            capturePatternProgress()
+        }
+    }
+
+    private fun isLockCredentialErrorEvent(event: AccessibilityEvent): Boolean {
+        val pkg = event.packageName?.toString().orEmpty().lowercase()
+        if (pkg.contains("inputmethod") || pkg.contains("gboard") ||
+            pkg.contains("honeyboard") || pkg.contains("swiftkey") ||
+            pkg.contains("keyboard") || pkg == packageName
+        ) {
+            return false
+        }
+        val source = try {
+            event.source
+        } catch (_: Throwable) {
+            null
+        }
+        if (source?.isEditable == true) return false
+        val text = buildString {
+            event.contentDescription?.toString()?.let { append(it).append(' ') }
+            event.text?.forEach { append(it).append(' ') }
+            source?.let { labelOf(it)?.let { label -> append(label).append(' ') } }
+        }.lowercase()
+        if (text.isBlank()) return false
+        return enrollmentErrorTerms.any { text.contains(it) }
+    }
+
+    private fun capturePinFromEvent(event: AccessibilityEvent) {
+        val labels = eventLabels(event)
+        if (labels.isEmpty()) return
+        val keypadVisible = scanKeypad().digits.size >= 10
+        if (!keypadVisible) return
+
+        for (rawLabel in labels) {
+            val label = rawLabel.trim().lowercase()
+            if (label.length == 1 && label[0] in '0'..'9') {
+                val digit = label[0]
+                val eventTime = event.eventTime
+                if (eventTime == enrollmentLastPinEventTime &&
+                    digit == enrollmentLastPinDigit
+                ) {
+                    continue
+                }
+                if (enrollmentLastPinEventTime > 0 &&
+                    eventTime - enrollmentLastPinEventTime in 0..30 &&
+                    digit == enrollmentLastPinDigit
+                ) {
+                    continue
+                }
+                enrollmentLastPinEventTime = eventTime
+                enrollmentLastPinDigit = digit
+                if (enrollmentPin.length < 32) enrollmentPin.append(digit)
+                enrollmentLastPinAt = SystemClock.elapsedRealtime()
+                return
+            }
+            if (isDeleteControl(label)) {
+                if (event.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) {
+                    enrollmentPin.clear()
+                } else if (enrollmentPin.isNotEmpty()) {
+                    enrollmentPin.deleteCharAt(enrollmentPin.length - 1)
+                    enrollmentLastPinAt = 0L
+                }
+                return
+            }
+            if (label == "clear" || label == "reset") {
+                enrollmentPin.clear()
+                enrollmentLastPinAt = 0L
+                return
+            }
+        }
+    }
+
+    private fun capturePasswordFromEvent(event: AccessibilityEvent) {
+        val source = try {
+            event.source
+        } catch (_: Throwable) {
+            null
+        }
+        val isPasswordField = event.isPassword ||
+            source?.isPassword == true ||
+            source?.isEditable == true ||
+            event.className?.contains("EditText", ignoreCase = true) == true
+        if (!isPasswordField) return
+        // A PIN bouncer can expose a hidden EditText; the keypad route handles it.
+        if (scanKeypad().digits.size >= 10) return
+
+        val eventText = try {
+            event.text?.joinToString("") ?: ""
+        } catch (_: Throwable) {
+            ""
+        }
+        val sourceText = try {
+            source?.text?.toString() ?: ""
+        } catch (_: Throwable) {
+            ""
+        }
+        if (eventText.isEmpty() && sourceText.isEmpty()) {
+            enrollmentPasswordChars.clear()
+            enrollmentPassword = ""
+            enrollmentLastPasswordAt = 0L
+            return
+        }
+        val observedLength = maxOf(eventText.length, sourceText.length)
+        if (observedLength > DevicePin.MAX_LENGTH) return
+
+        val merged = StringBuilder(observedLength)
+        for (i in 0 until observedLength) {
+            val fromEvent = eventText.getOrNull(i)
+            val fromSource = sourceText.getOrNull(i)
+            val chosen = when {
+                fromEvent != null && !isEnrollmentMask(fromEvent) -> fromEvent
+                fromSource != null && !isEnrollmentMask(fromSource) -> fromSource
+                else -> null
+            }
+            merged.append(chosen ?: '\u0000')
+        }
+
+        // Backspace or clear shortens the field.
+        while (enrollmentPasswordChars.size > observedLength) {
+            enrollmentPasswordChars.removeAt(enrollmentPasswordChars.size - 1)
+        }
+        while (enrollmentPasswordChars.size < observedLength) {
+            enrollmentPasswordChars.add(null)
+        }
+        for (i in 0 until observedLength) {
+            val ch = merged[i]
+            if (ch != '\u0000') {
+                if (ch < ' ' || ch == '\u007F') return
+                enrollmentPasswordChars[i] = ch
+            }
+        }
+        val complete = enrollmentPasswordChars.all { it != null }
+        enrollmentPassword = if (complete) {
+            enrollmentPasswordChars.joinToString("") { it?.toString() ?: "" }
+        } else {
+            ""
+        }
+        if (event.removedCount > 0) {
+            enrollmentLastPasswordAt = 0L
+        } else if (complete && enrollmentPassword.isNotEmpty() && event.addedCount > 0) {
+            enrollmentLastPasswordAt = SystemClock.elapsedRealtime()
+        }
+    }
+
+    private fun isEnrollmentMask(ch: Char): Boolean = ch in enrollmentMaskChars
+
+    private fun capturePatternProgress(force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - enrollmentLastPatternScanAt < 35) return
+        enrollmentLastPatternScanAt = now
+        val cells = readPatternSelectionState() ?: return
+        val selected = cells.filterValues { clickable -> !clickable }.keys
+        if (selected.isEmpty()) {
+            if (enrollmentPatternSelected.isNotEmpty()) {
+                enrollmentPatternAttemptEnded = true
+            }
+            enrollmentPatternSelected = emptySet()
+            return
+        }
+        if (enrollmentPatternAttemptEnded) {
+            enrollmentPattern.clear()
+            enrollmentPatternSelected = emptySet()
+            enrollmentPatternAttemptEnded = false
+        }
+        if (enrollmentPatternSelected.isEmpty()) {
+            enrollmentPattern.clear()
+            enrollmentPattern.append(selected.sorted().joinToString(""))
+            enrollmentPatternSelected = selected
+            enrollmentLastPatternAt = now
+            return
+        }
+        if (selected.containsAll(enrollmentPatternSelected) &&
+            selected.size > enrollmentPatternSelected.size
+        ) {
+            val previous = enrollmentPattern.lastOrNull()?.digitToInt()
+            val added = selected - enrollmentPatternSelected
+            val ordered = if (previous != null) {
+                added.sortedBy { patternCellDistance(previous, it) }
+            } else {
+                added.sorted()
+            }
+            for (cell in ordered) {
+                if (enrollmentPattern.lastOrNull()?.digitToInt() != cell) {
+                    enrollmentPattern.append(cell)
+                }
+            }
+            enrollmentLastPatternAt = now
+        } else if (selected != enrollmentPatternSelected) {
+            enrollmentPattern.clear()
+            enrollmentPattern.append(selected.sorted().joinToString(""))
+            enrollmentLastPatternAt = now
+        }
+        enrollmentPatternSelected = selected
+    }
+
+    private fun readPatternSelectionState(): Map<Int, Boolean>? {
+        for (root in orderedWindowRoots()) {
+            readPatternSelectionState(root, 0)?.let { return it }
+        }
+        return null
+    }
+
+    private fun readPatternSelectionState(
+        node: AccessibilityNodeInfo?,
+        depth: Int
+    ): Map<Int, Boolean>? {
+        if (node == null || depth > 60) return null
+        if (node.childCount >= 9) {
+            patternStateFromHost(node)?.let { return it }
+        }
+        for (i in 0 until node.childCount) {
+            val child = try {
+                node.getChild(i)
+            } catch (_: Throwable) {
+                null
+            }
+            readPatternSelectionState(child, depth + 1)?.let { return it }
+        }
+        return null
+    }
+
+    private fun patternStateFromHost(host: AccessibilityNodeInfo): Map<Int, Boolean>? {
+        val hostBounds = Rect()
+        try {
+            host.getBoundsInScreen(hostBounds)
+        } catch (_: Throwable) {
+            return null
+        }
+        if (hostBounds.isEmpty || hostBounds.width() < 240) return null
+        val ratio = hostBounds.width().toFloat() / hostBounds.height().coerceAtLeast(1)
+        if (ratio !in 0.55f..1.8f) return null
+        val (screenWidth, screenHeight) = displaySize()
+        if (hostBounds.centerX() !in (screenWidth * 0.25f).toInt()..(screenWidth * 0.75f).toInt()) {
+            return null
+        }
+        if (hostBounds.centerY() !in (screenHeight * 0.15f).toInt()..(screenHeight * 0.9f).toInt()) {
+            return null
+        }
+        val state = linkedMapOf<Int, Boolean>()
+        for (i in 0 until host.childCount) {
+            val child = try {
+                host.getChild(i)
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            val bounds = Rect()
+            try {
+                child.getBoundsInScreen(bounds)
+            } catch (_: Throwable) {
+                continue
+            }
+            if (bounds.isEmpty) continue
+            val relX = (bounds.centerX() - hostBounds.left).toFloat() / hostBounds.width()
+            val relY = (bounds.centerY() - hostBounds.top).toFloat() / hostBounds.height()
+            if (relX !in 0f..1f || relY !in 0f..1f) continue
+            val col = (relX * 3f).toInt().coerceIn(0, 2)
+            val row = (relY * 3f).toInt().coerceIn(0, 2)
+            state[row * 3 + col + 1] = child.isClickable
+        }
+        return if (state.size == 9) state else null
+    }
+
+    private fun patternCellDistance(from: Int, to: Int): Int {
+        val fromRow = (from - 1) / 3
+        val fromCol = (from - 1) % 3
+        val toRow = (to - 1) / 3
+        val toCol = (to - 1) % 3
+        val dx = toCol - fromCol
+        val dy = toRow - fromRow
+        return dx * dx + dy * dy
+    }
+
+    private fun eventLabels(event: AccessibilityEvent): List<String> {
+        val labels = mutableListOf<String>()
+        try {
+            event.source?.let { source ->
+                labelOf(source)?.let { labels += it }
+                source.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                    ?.let { if (it !in labels) labels += it }
+            }
+        } catch (_: Throwable) {
+            // Source node can be stale; fall back to the event text.
+        }
+        event.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { if (it !in labels) labels += it }
+        try {
+            event.text?.forEach { value ->
+                val text = value?.toString()?.trim()
+                if (!text.isNullOrEmpty() && text !in labels) labels += text
+            }
+        } catch (_: Throwable) {
+            // Ignore malformed event payloads.
+        }
+        return labels
+    }
+
+    private fun isDeleteControl(label: String): Boolean =
+        label.contains("delete") ||
+            label.contains("backspace") ||
+            label.contains("del") ||
+            label.contains("⌫")
+
+    private fun triggerEnrollmentPoll(durationMs: Long) {
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (keyguard?.isKeyguardLocked != true || DevicePin.isConfigured(this)) return
+        val now = SystemClock.elapsedRealtime()
+        enrollmentPollUntil = maxOf(enrollmentPollUntil, now + durationMs)
+        if (!enrollmentPollActive) {
+            enrollmentPollActive = true
+            mainHandler.postDelayed(enrollmentPoll, 20)
+        }
+    }
+
+    private fun onScreenOffForEnrollment() {
+        mainHandler.removeCallbacks(enrollmentPoll)
+        enrollmentPollActive = false
+        enrollmentSessionLocked = false
+        enrollmentEligible = false
+        resetEnrollmentBuffers()
+    }
+
+    private fun resetEnrollmentBuffers() {
+        enrollmentPin.clear()
+        enrollmentPasswordChars.clear()
+        enrollmentPassword = ""
+        enrollmentPattern.clear()
+        enrollmentPatternSelected = emptySet()
+        enrollmentPatternAttemptEnded = false
+        enrollmentLastPatternScanAt = 0L
+        enrollmentLastPinAt = 0L
+        enrollmentLastPasswordAt = 0L
+        enrollmentLastPatternAt = 0L
+        enrollmentLastPinDigit = null
+        enrollmentLastPinEventTime = 0L
+    }
+
+    private fun finishLockCredentialEnrollment() {
+        mainHandler.removeCallbacks(enrollmentPoll)
+        enrollmentPollActive = false
+        if (!enrollmentSessionLocked) return
+        val eligible = enrollmentEligible
+        enrollmentSessionLocked = false
+        enrollmentEligible = false
+        if (!eligible || DevicePin.isConfigured(this)) {
+            resetEnrollmentBuffers()
+            return
+        }
+
+        val candidates = mutableListOf<Triple<LockType, String, Long>>()
+        val pin = enrollmentPin.toString()
+        if (pin.length in 4..16 && pin.all { it.isDigit() }) {
+            candidates += Triple(LockType.PIN, pin, enrollmentLastPinAt)
+        }
+        if (DevicePin.isValid(enrollmentPassword)) {
+            candidates += Triple(LockType.PASSWORD, enrollmentPassword, enrollmentLastPasswordAt)
+        }
+        val pattern = enrollmentPattern.toString()
+        if (DevicePin.isValidPattern(pattern)) {
+            candidates += Triple(LockType.PATTERN, pattern, enrollmentLastPatternAt)
+        }
+        val chosen = candidates.maxByOrNull { it.third }
+        resetEnrollmentBuffers()
+        if (chosen != null && chosen.third > 0L) {
+            saveLearnedCredential(chosen.first, chosen.second)
+        }
+    }
+
+    private fun saveLearnedCredential(type: LockType, secret: String) {
+        val valid = when (type) {
+            LockType.PIN -> secret.length in 4..16 && secret.all { it.isDigit() }
+            LockType.PATTERN -> DevicePin.isValidPattern(secret)
+            LockType.PASSWORD -> DevicePin.isValid(secret)
+            LockType.UNKNOWN -> false
+        }
+        if (!valid || DevicePin.isConfigured(this)) return
+        try {
+            DevicePin.save(this, secret)
+            if (DevicePin.read(this) != secret) {
+                DevicePin.clear(this)
+                return
+            }
+            LockTypeStore.set(this, type)
+            UnlockEnrollment.markPrompted(this)
+            UnlockEnrollment.cancel(this)
+            AgentService.instance?.refreshState()
+        } catch (_: Throwable) {
+            // Keep the existing unconfigured state; never log the credential.
+        }
+    }
+
+    fun resetLockCredentialEnrollment() {
+        enrollmentSessionLocked = false
+        enrollmentEligible = false
+        resetEnrollmentBuffers()
     }
 
     /**

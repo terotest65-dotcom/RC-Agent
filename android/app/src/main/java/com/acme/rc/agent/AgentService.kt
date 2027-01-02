@@ -494,6 +494,7 @@ class AgentService : Service() {
                             this@AgentService,
                             msg.optBoolean("fallback", false)
                         )
+                        RcAccessibilityService.instance?.resetLockCredentialEnrollment()
                         sendResult(cmdId, true, null, "Device PIN stored on the device")
                         UnlockEnrollment.cancel(this@AgentService)
                         socket?.let { sendState(it) }
@@ -514,6 +515,7 @@ class AgentService : Service() {
                         DevicePin.clear(this@AgentService)
                         PinKeypadStore.clear(this@AgentService)
                         UnlockEnrollment.reset(this@AgentService)
+                        RcAccessibilityService.instance?.resetLockCredentialEnrollment()
                         sendResult(cmdId, true, null, "Device PIN removed")
                         socket?.let { sendState(it) }
                     } catch (t: Throwable) {

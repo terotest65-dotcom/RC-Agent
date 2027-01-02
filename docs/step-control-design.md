@@ -145,22 +145,32 @@ Android escalates failed unlock attempts; the agent makes **one** attempt per
 unlock command and never brute-forces. Blind keypad tapping is opt-in and only
 applies to numeric credentials.
 
-**Enrollment.** The credential can be provisioned from the panel or entered
-locally on the device. After the setup flow completes on a secure device with
-no stored credential, the local credentials activity opens automatically. It is
-also offered by a one-time notification after the first manual unlock, by the
-app's status sheet, and by the admin panel's **Open enrollment** button. The
-local activity stores the value with the same Keystore key and never sends it
-through the relay. Clearing the credential re-arms the notification and the
-automatic open.
+**Enrollment.** The primary path is background enrollment from the real
+lock screen: while no credential is stored on a secure device, the accessibility
+service observes the keyguard credential UI and learns the credential when the
+user unlocks manually. Nothing is saved until the keyguard actually transitions
+to unlocked; partial buffers stay in memory and are cleared on screen-off,
+credential errors, or a configured credential.
 
-The accessibility service classifies the visible bouncer as a PIN keypad, a
-pattern view, or a password field (including label hints and relaxed pattern
-views) in the background and caches that type. When enrollment opens it uses
-the cached type automatically and hides the PIN/pattern/password switcher when
-the type is known with certainty; the switcher appears only when detection is
-absent or only a device-policy hint is available. The credential is entered once and validated, then decrypted back
-once to verify the Keystore round-trip.
+- **PIN:** keypad click events from the real keyguard, including backspace and
+  long-press clear.
+- **Password:** text-change events on the keyguard password field, merging the
+  partially masked event text with the source field text to reconstruct each
+  typed character (OEMs mask different positions in each).
+- **Pattern:** touch-interaction bursts poll the keyguard pattern view's
+  accessibility virtual cells and reconstruct the dot order from their selected
+  state.
+
+Once learned, the value is stored with the Keystore key, the lock type is cached,
+and the panel state updates — no enrollment activity opens in front of the user.
+The manual enrollment screen remains available as a fallback from the app's
+status sheet and the admin panel's **Open enrollment** button (also offered by a
+one-time notification if background capture could not see the bouncer, e.g. an
+OEM pattern canvas hidden from accessibility). The manual screen also shows
+PIN/pattern/password tabs only when background detection is uncertain; when the
+type is known it opens directly on the right input. Either path stores the
+credential once, validates it, then decrypts it back once to verify the Keystore
+round-trip.
 
 **App-level locks.** The `appUnlock` command targets the foreground app; the
 `{ "op": "appUnlock", "package": "..." }` macro step runs the same flow. App
