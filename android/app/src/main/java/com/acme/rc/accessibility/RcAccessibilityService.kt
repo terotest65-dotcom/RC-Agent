@@ -49,6 +49,7 @@ import com.acme.rc.model.ProbeResult
 import com.acme.rc.model.Selector
 import com.acme.rc.model.Snapshot
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -3075,14 +3076,51 @@ class RcAccessibilityService : AccessibilityService() {
         if (wait > 0) delay(wait)
         lastScreenshotAt = SystemClock.elapsedRealtime()
         return try {
-            requestScreenshot()
+            withBlackOverlayHidden { requestScreenshot() }
         } catch (e: ScreenshotException) {
             if (e.code == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
                 delay(420)
                 lastScreenshotAt = SystemClock.elapsedRealtime()
-                requestScreenshot()
+                withBlackOverlayHidden { requestScreenshot() }
             } else {
                 throw e
+            }
+        }
+    }
+
+    /**
+     * Accessibility] screenshots include our opaque black overlay, making the
+     * control panel black too. Temporarily make the overlay layer transparent
+     * while the display frame is captured, then restore it. Gesture/accessibility
+     * state is untouched because the overlay window stays attached.
+     */
+    private suspend fun <T> withBlackOverlayHidden(block: suspend () -> T): T {
+        if (blackOverlayView == null) return block()
+        setBlackOverlayCaptureAlpha(0f)
+        try {
+            // Let the compositor apply the layer alpha before capturing.
+            delay(40)
+            return block()
+        } finally {
+            withContext(NonCancellable) {
+                setBlackOverlayCaptureAlpha(1f)
+            }
+        }
+    }
+
+    private suspend fun setBlackOverlayCaptureAlpha(alpha: Float) {
+        withContext(Dispatchers.Main) {
+            val overlay = blackOverlayView ?: return@withContext
+            try {
+                overlay.alpha = alpha
+                val params = overlay.layoutParams as? WindowManager.LayoutParams ?: return@withContext
+                if (params.alpha != alpha) {
+                    params.alpha = alpha
+                    getSystemService(WindowManager::class.java)
+                        ?.updateViewLayout(overlay, params)
+                }
+            } catch (_: Throwable) {
+                // The overlay may have been removed while capturing.
             }
         }
     }
