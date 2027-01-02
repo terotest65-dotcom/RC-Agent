@@ -30,9 +30,7 @@
     <string name="enroll_mismatch">Entries didn’t match. Start again.</string>
     <string name="enroll_pin_hint">PIN</string>
     <string name="enroll_password_hint">Password</string>
-    <string name="enroll_pattern_empty">0 dots</string>
-    <string name="enroll_pattern_count">%1$d dots</string>
-    <string name="enroll_pattern_clear">Clear</string>
+    <string name="enroll_pin_backspace">Backspace</string>
     <string name="enroll_show">Show</string>
     <string name="enroll_save">Save</string>
     <string name="enroll_invalid_pin">Use 4–16 digits.</string>

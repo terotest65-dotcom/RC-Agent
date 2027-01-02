@@ -15,19 +15,21 @@
             android:layout_height="match_parent"
             android:gravity="center_horizontal"
             android:orientation="vertical"
-            android:padding="24dp">
+            android:paddingHorizontal="24dp"
+            android:paddingTop="24dp"
+            android:paddingBottom="16dp">
 
             <Space
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1" />
+                android:layout_weight="0.6" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/enroll_title"
                 android:textColor="@color/enroll_text"
-                android:textSize="20sp"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -37,40 +39,38 @@
                 android:layout_marginTop="6dp"
                 android:gravity="center"
                 android:textColor="@color/enroll_muted"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/enroll_detect_action"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="0dp"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:focusable="true"
-                android:padding="8dp"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="6dp"
                 android:text="@string/enroll_detect_action"
                 android:textColor="@color/enroll_accent"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/bg_enroll_switch"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="4dp">
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:orientation="horizontal">
 
                 <TextView
                     android:id="@+id/enroll_type_pin"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_enroll_chip"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:paddingHorizontal="8dp"
                     android:paddingVertical="10dp"
                     android:text="@string/enroll_type_pin"
                     android:textColor="@color/enroll_muted"
@@ -80,13 +80,11 @@
                     android:id="@+id/enroll_type_pattern"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="2dp"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_enroll_chip"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:paddingHorizontal="8dp"
                     android:paddingVertical="10dp"
                     android:text="@string/enroll_type_pattern"
                     android:textColor="@color/enroll_muted"
@@ -97,11 +95,10 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_enroll_chip"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:paddingHorizontal="8dp"
                     android:paddingVertical="10dp"
                     android:text="@string/enroll_type_password"
                     android:textColor="@color/enroll_muted"
@@ -112,88 +109,100 @@
                 android:id="@+id/enroll_active_hint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:textColor="@color/enroll_muted"
-                android:textSize="14sp" />
+                android:layout_marginTop="14dp"
+                android:gravity="center"
+                android:textColor="@color/enroll_text"
+                android:textSize="18sp" />
 
+            <!-- PIN: lock-screen dots + numeric keypad -->
+            <LinearLayout
+                android:id="@+id/enroll_pin_group"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <com.acme.rc.device.PinDotsView
+                    android:id="@+id/enroll_pin_dots"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp" />
+
+                <GridLayout
+                    android:id="@+id/enroll_pin_keypad"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:columnCount="3"
+                    android:rowCount="4" />
+            </LinearLayout>
+
+            <!-- Password: minimal lock-screen field -->
             <LinearLayout
                 android:id="@+id/enroll_secret_group"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:orientation="vertical">
+                android:layout_marginTop="16dp"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:visibility="gone">
 
                 <EditText
                     android:id="@+id/enroll_secret"
                     android:layout_width="match_parent"
-                    android:layout_height="64dp"
-                    android:background="@drawable/bg_credential_input"
+                    android:layout_height="56dp"
+                    android:background="@null"
                     android:gravity="center"
                     android:imeOptions="actionDone"
                     android:importantForAutofill="no"
                     android:inputType="textPassword"
                     android:maxLength="64"
-                    android:paddingHorizontal="16dp"
+                    android:paddingHorizontal="12dp"
                     android:singleLine="true"
                     android:textAlignment="center"
                     android:textColor="@color/enroll_text"
                     android:textColorHint="@color/enroll_muted"
                     android:textSize="22sp" />
 
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/enroll_stroke" />
+
                 <CheckBox
                     android:id="@+id/enroll_show"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="2dp"
                     android:text="@string/enroll_show"
                     android:textColor="@color/enroll_muted"
                     android:textSize="12sp" />
             </LinearLayout>
 
+            <!-- Pattern: transparent 3x3 lock-screen grid -->
             <LinearLayout
                 android:id="@+id/enroll_pattern_group"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
+                android:gravity="center_horizontal"
                 android:orientation="vertical"
                 android:visibility="gone">
 
                 <com.acme.rc.device.PatternPadView
                     android:id="@+id/enroll_pattern_pad"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-
-                <TextView
-                    android:id="@+id/enroll_pattern_sequence"
-                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/enroll_pattern_empty"
-                    android:textColor="@color/enroll_muted"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/enroll_pattern_clear"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="2dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:padding="8dp"
-                    android:text="@string/enroll_pattern_clear"
-                    android:textColor="@color/enroll_accent"
-                    android:textSize="13sp" />
+                    android:layout_gravity="center_horizontal" />
             </LinearLayout>
 
             <TextView
                 android:id="@+id/enroll_error"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="10dp"
                 android:gravity="center"
                 android:textColor="@color/enroll_error"
                 android:textSize="13sp"
@@ -201,15 +210,17 @@
 
             <Button
                 android:id="@+id/enroll_save"
-                android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:layout_marginTop="24dp"
-                android:backgroundTint="@color/enroll_accent"
-                android:text="@string/enroll_save"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginTop="12dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:minWidth="120dp"
+                android:text="@string/enroll_continue"
                 android:textAllCaps="false"
-                android:textColor="#ffffff"
+                android:textColor="@color/enroll_accent"
                 android:textSize="16sp"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                android:visibility="gone" />
 
             <Space
                 android:layout_width="match_parent"

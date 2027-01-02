@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
-import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
@@ -38,19 +37,13 @@ class PatternPadView @JvmOverloads constructor(
     private val dotRadius = dp(9f)
     private val hitRadius = dp(30f)
     private val lineWidth = dp(3.5f)
-    private val backgroundRect = RectF()
-
-    private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF111722.toInt()
-        style = Paint.Style.FILL
-    }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF5A6577.toInt()
+        color = 0xFF8B94A7.toInt()
         style = Paint.Style.STROKE
         strokeWidth = dp(2f)
     }
     private val innerDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF5A6577.toInt()
+        color = 0xFF8B94A7.toInt()
         style = Paint.Style.FILL
     }
     private val selectedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -83,13 +76,9 @@ class PatternPadView @JvmOverloads constructor(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        val size = if (width > 0) width else dp(280f).toInt()
+        val preferred = dp(300f).toInt()
+        val size = if (width > 0) minOf(width, preferred) else dp(280f).toInt()
         setMeasuredDimension(size, size)
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        backgroundRect.set(0f, 0f, w.toFloat(), h.toFloat())
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -97,8 +86,6 @@ class PatternPadView @JvmOverloads constructor(
         val size = min(width, height).toFloat()
         if (size <= 0f) return
         val cell = size / 3f
-
-        canvas.drawRoundRect(backgroundRect, dp(16f), dp(16f), backgroundPaint)
 
         val points = dots.map { dotPoint(it, cell) }
         if (points.isNotEmpty()) {

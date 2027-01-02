@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -15,6 +16,8 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.GridLayout
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import com.acme.rc.R
@@ -25,12 +28,13 @@ import com.acme.rc.agent.AgentService
 /**
  * Local, explicit enrollment screen for the device unlock credential.
  *
- * PIN, pattern, and password are available as a segmented switcher above the
- * input. Detection is best-effort because Android has no public API for the
- * active credential type: the accessibility service learns it while the real
- * bouncer is visible, and the operator can explicitly lock and unlock once to
- * reveal it. The credential is confirmed twice before being stored with the
- * Keystore key and never leaves the device.
+ * Styled like an Android lock screen: switcher above the prompt, PIN dots with
+ * a numeric keypad, a transparent 3x3 pattern grid, or a minimal password field.
+ * Detection is best-effort because Android has no public API for the active
+ * credential type: the accessibility service learns it while the real bouncer
+ * is visible, and the operator can explicitly lock and unlock once to reveal it.
+ * The credential is confirmed twice before being stored with the Keystore key
+ * and never leaves the device.
  */
 class EnrollUnlockActivity : Activity() {
 
@@ -40,15 +44,18 @@ class EnrollUnlockActivity : Activity() {
     private lateinit var typePin: TextView
     private lateinit var typePattern: TextView
     private lateinit var typePassword: TextView
+    private lateinit var pinGroup: View
+    private lateinit var pinDots: PinDotsView
+    private lateinit var pinKeypad: GridLayout
     private lateinit var secretGroup: View
     private lateinit var patternGroup: View
     private lateinit var input: EditText
     private lateinit var show: CheckBox
-    private lateinit var patternSequence: TextView
     private lateinit var patternPad: PatternPadView
     private lateinit var saveButton: Button
     private lateinit var error: TextView
 
+    private val pinInput = StringBuilder()
     private var selectedType = LockType.UNKNOWN
     private var userSelectedType = false
     private var confirmationStep = 0
@@ -71,14 +78,18 @@ class EnrollUnlockActivity : Activity() {
         typePin = findViewById(R.id.enroll_type_pin)
         typePattern = findViewById(R.id.enroll_type_pattern)
         typePassword = findViewById(R.id.enroll_type_password)
+        pinGroup = findViewById(R.id.enroll_pin_group)
+        pinDots = findViewById(R.id.enroll_pin_dots)
+        pinKeypad = findViewById(R.id.enroll_pin_keypad)
         secretGroup = findViewById(R.id.enroll_secret_group)
         patternGroup = findViewById(R.id.enroll_pattern_group)
         input = findViewById(R.id.enroll_secret)
         show = findViewById(R.id.enroll_show)
-        patternSequence = findViewById(R.id.enroll_pattern_sequence)
         patternPad = findViewById(R.id.enroll_pattern_pad)
         saveButton = findViewById(R.id.enroll_save)
         error = findViewById(R.id.enroll_error)
+
+        setupPinKeypad()
 
         typePin.setOnClickListener { chooseType(LockType.PIN) }
         typePattern.setOnClickListener { chooseType(LockType.PATTERN) }
@@ -94,11 +105,15 @@ class EnrollUnlockActivity : Activity() {
             input.setSelection(input.text.length)
         }
 
-        patternPad.onPatternChanged = { updatePatternHint(it) }
-        findViewById<TextView>(R.id.enroll_pattern_clear).setOnClickListener {
-            patternPad.clear()
-            if (confirmationStep == 1 && selectedType == LockType.PATTERN) {
-                updatePatternHint("")
+        patternPad.onPatternChanged = { pattern ->
+            if (selectedType == LockType.PATTERN && pattern.isNotEmpty()) {
+                if (pattern.length < 4) {
+                    error.text = getString(R.string.enroll_invalid_pattern)
+                    error.visibility = View.VISIBLE
+                    patternPad.clear()
+                } else {
+                    save()
+                }
             }
         }
 
@@ -150,8 +165,96 @@ class EnrollUnlockActivity : Activity() {
 
     override fun onDestroy() {
         pendingSecret = null
+        pinInput.clear()
         input.setText("")
         super.onDestroy()
+    }
+
+    private fun setupPinKeypad() {
+        val size = dp(68f)
+        val margin = dp(6f)
+        val digits = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9")
+        digits.forEachIndexed { index, label ->
+            val key = TextView(this).apply {
+                text = label
+                textSize = 24f
+                gravity = android.view.Gravity.CENTER
+                setTextColor(getColor(R.color.enroll_text))
+                setBackgroundResource(R.drawable.bg_lock_key)
+                isClickable = true
+                isFocusable = true
+                layoutParams = keyGridParams(index, size, margin)
+                setOnClickListener { appendPinDigit(label[0]) }
+            }
+            pinKeypad.addView(key)
+        }
+        val backspace = ImageView(this).apply {
+            setImageResource(R.drawable.ic_backspace)
+            setColorFilter(getColor(R.color.enroll_muted))
+            contentDescription = getString(R.string.enroll_pin_backspace)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(18f), dp(18f), dp(18f), dp(18f))
+            setBackgroundResource(R.drawable.bg_lock_key)
+            isClickable = true
+            isFocusable = true
+            layoutParams = keyGridParams(9, size, margin)
+            setOnClickListener { removePinDigit() }
+        }
+        pinKeypad.addView(backspace)
+        val zero = TextView(this).apply {
+            text = "0"
+            textSize = 24f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(getColor(R.color.enroll_text))
+            setBackgroundResource(R.drawable.bg_lock_key)
+            isClickable = true
+            isFocusable = true
+            layoutParams = keyGridParams(10, size, margin)
+            setOnClickListener { appendPinDigit('0') }
+        }
+        pinKeypad.addView(zero)
+        val check = ImageView(this).apply {
+            setImageResource(R.drawable.ic_check)
+            setColorFilter(getColor(R.color.enroll_accent))
+            contentDescription = getString(R.string.enroll_continue)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(18f), dp(18f), dp(18f), dp(18f))
+            setBackgroundResource(R.drawable.bg_lock_key)
+            isClickable = true
+            isFocusable = true
+            layoutParams = keyGridParams(11, size, margin)
+            setOnClickListener { save() }
+        }
+        pinKeypad.addView(check)
+    }
+
+    private fun keyGridParams(index: Int, size: Int, margin: Int): GridLayout.LayoutParams {
+        val row = index / 3
+        val column = index % 3
+        return GridLayout.LayoutParams(
+            GridLayout.spec(row),
+            GridLayout.spec(column)
+        ).apply {
+            width = size
+            height = size
+            setMargins(margin, margin, margin, margin)
+        }
+    }
+
+    private fun appendPinDigit(digit: Char) {
+        if (selectedType != LockType.PIN || pinInput.length >= 16) return
+        pinInput.append(digit)
+        pinDots.setCount(pinInput.length)
+        error.visibility = View.GONE
+        pinKeypad.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+    }
+
+    private fun removePinDigit() {
+        if (selectedType != LockType.PIN || pinInput.isEmpty()) return
+        pinInput.deleteCharAt(pinInput.length - 1)
+        pinDots.setCount(pinInput.length)
+        error.visibility = View.GONE
+        pinKeypad.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
     }
 
     private fun refreshDetection(): LockTypeDetection {
@@ -237,47 +340,45 @@ class EnrollUnlockActivity : Activity() {
 
     private fun applyType(type: LockType) {
         error.visibility = View.GONE
-        saveButton.text = if (type == LockType.UNKNOWN) {
-            getString(R.string.enroll_save)
-        } else {
+        pinInput.clear()
+        pinDots.setCount(0)
+        input.text.clear()
+        show.isChecked = false
+        saveButton.text = if (confirmationStep == 0) {
             getString(R.string.enroll_continue)
+        } else {
+            getString(R.string.enroll_save)
         }
+        saveButton.visibility = if (type == LockType.PASSWORD) View.VISIBLE else View.GONE
         when (type) {
             LockType.PIN -> {
-                secretGroup.visibility = View.VISIBLE
+                pinGroup.visibility = View.VISIBLE
+                secretGroup.visibility = View.GONE
                 patternGroup.visibility = View.GONE
-                input.inputType = InputType.TYPE_CLASS_NUMBER or
-                    InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                input.hint = getString(R.string.enroll_pin_hint)
-                input.text.clear()
-                show.isChecked = false
+                hideKeyboard()
                 activeHint.text = getString(R.string.enroll_pin_prompt)
             }
             LockType.PASSWORD -> {
+                pinGroup.visibility = View.GONE
                 secretGroup.visibility = View.VISIBLE
                 patternGroup.visibility = View.GONE
                 input.inputType = InputType.TYPE_CLASS_TEXT or
                     InputType.TYPE_TEXT_VARIATION_PASSWORD
                 input.hint = getString(R.string.enroll_password_hint)
-                input.text.clear()
-                show.isChecked = false
                 activeHint.text = getString(R.string.enroll_password_prompt)
             }
             LockType.PATTERN -> {
+                pinGroup.visibility = View.GONE
                 secretGroup.visibility = View.GONE
                 patternGroup.visibility = View.VISIBLE
-                input.text.clear()
-                show.isChecked = false
                 hideKeyboard()
                 patternPad.clear()
                 activeHint.text = getString(R.string.enroll_pattern_prompt)
-                updatePatternHint("")
             }
             LockType.UNKNOWN -> {
+                pinGroup.visibility = View.GONE
                 secretGroup.visibility = View.GONE
                 patternGroup.visibility = View.GONE
-                input.text.clear()
-                show.isChecked = false
                 hideKeyboard()
                 activeHint.text = getString(R.string.enroll_choose_prompt)
             }
@@ -285,14 +386,14 @@ class EnrollUnlockActivity : Activity() {
     }
 
     private fun beginConfirmation() {
-        val secret = currentSecret()
-        pendingSecret = secret
+        pendingSecret = currentSecret()
         confirmationStep = 1
         error.visibility = View.GONE
         saveButton.text = getString(R.string.enroll_save)
         when (selectedType) {
             LockType.PIN -> {
-                input.text.clear()
+                pinInput.clear()
+                pinDots.setCount(0)
                 activeHint.text = getString(R.string.enroll_pin_confirm_prompt)
             }
             LockType.PASSWORD -> {
@@ -302,13 +403,13 @@ class EnrollUnlockActivity : Activity() {
             LockType.PATTERN -> {
                 patternPad.clear()
                 activeHint.text = getString(R.string.enroll_pattern_confirm_prompt)
-                updatePatternHint("")
             }
             LockType.UNKNOWN -> Unit
         }
     }
 
     private fun currentSecret(): String = when (selectedType) {
+        LockType.PIN -> pinInput.toString()
         LockType.PATTERN -> patternPad.sequence
         else -> input.text.toString()
     }
@@ -334,14 +435,6 @@ class EnrollUnlockActivity : Activity() {
         val enabled = selectedType != LockType.UNKNOWN
         saveButton.isEnabled = enabled
         saveButton.alpha = if (enabled) 1f else 0.45f
-    }
-
-    private fun updatePatternHint(pattern: String) {
-        patternSequence.text = if (pattern.isEmpty()) {
-            getString(R.string.enroll_pattern_empty)
-        } else {
-            getString(R.string.enroll_pattern_count, pattern.length)
-        }
     }
 
     private fun hideKeyboard() {
@@ -394,6 +487,7 @@ class EnrollUnlockActivity : Activity() {
             UnlockEnrollment.markPrompted(this)
             UnlockEnrollment.cancel(this)
             pendingSecret = null
+            pinInput.clear()
             AgentService.instance?.refreshState()
             Toast.makeText(this, R.string.enroll_saved, Toast.LENGTH_SHORT).show()
             finish()
@@ -425,6 +519,8 @@ class EnrollUnlockActivity : Activity() {
             getString(R.string.enroll_detect_source_policy)
         else -> ""
     }
+
+    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun describeError(t: Throwable): String {
         val parts = mutableListOf<String>()
