@@ -155,11 +155,15 @@ through the relay. Clearing the credential re-arms the notification and the
 automatic open.
 
 The accessibility service classifies the visible bouncer as a PIN keypad, a
-pattern view, or a password field and caches that type. The enrollment screen
-shows the detected input in the centre; the other types remain as faint links at
-the bottom. On a fresh setup the cache can be empty until the device is locked
-and unlocked once; the page re-checks on resume, and the operator can choose a
-type at the bottom at any time.
+pattern view, or a password field (including OCR-free label hints and relaxed
+pattern views) and caches that type. The enrollment screen shows the detected
+type and its source above the segmented switcher, falls back to settings/device
+policy when available, and offers a **Lock screen & detect** action that locks
+the device so the operator can reveal the real bouncer with a PIN, pattern, or
+password and unlock back into enrollment. The credential is entered twice
+(including a second pattern draw) before saving, then decrypted back once to
+verify the Keystore round-trip. The operator can still override the detected
+type manually at any time.
 
 **App-level locks.** The `appUnlock` command targets the foreground app; the
 `{ "op": "appUnlock", "package": "..." }` macro step runs the same flow. App

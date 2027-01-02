@@ -1001,11 +1001,16 @@ class RcAccessibilityService : AccessibilityService() {
         findPatternView()?.let { return LockType.PATTERN }
         if (scanKeypad().digits.size >= 10) return LockType.PIN
         if (findLockScreenField() != null) return LockType.PASSWORD
-        if (hasPatternScreenText() &&
-            (findUnlabeledPatternView() != null || findRelaxedPatternView() != null)
-        ) {
+        if (hasPatternScreenText()) {
+            if (findUnlabeledPatternView() != null || findRelaxedPatternView() != null) {
+                return LockType.PATTERN
+            }
+            // Some OEM bouncers expose the title but draw the pad as a custom
+            // canvas with no accessibility node.
             return LockType.PATTERN
         }
+        if (hasPinScreenText()) return LockType.PIN
+        if (hasPasswordScreenText()) return LockType.PASSWORD
         return LockType.UNKNOWN
     }
 
@@ -2116,7 +2121,31 @@ class RcAccessibilityService : AccessibilityService() {
     private fun hasPatternScreenText(): Boolean {
         val terms = listOf(
             "draw your pattern", "draw pattern", "draw your current pattern",
-            "draw lock screen pattern", "use pattern"
+            "draw lock screen pattern", "use pattern", "enter pattern",
+            "enter your pattern", "unlock with pattern"
+        )
+        for (root in orderedWindowRoots()) {
+            if (containsAnyLabel(root, terms, 0)) return true
+        }
+        return false
+    }
+
+    private fun hasPinScreenText(): Boolean {
+        val terms = listOf(
+            "enter pin", "enter your pin", "use pin", "use your pin",
+            "pin required", "unlock with pin", "enter device pin"
+        )
+        for (root in orderedWindowRoots()) {
+            if (containsAnyLabel(root, terms, 0)) return true
+        }
+        return false
+    }
+
+    private fun hasPasswordScreenText(): Boolean {
+        val terms = listOf(
+            "enter password", "enter your password", "use password",
+            "use your password", "password required", "unlock with password",
+            "enter device password"
         )
         for (root in orderedWindowRoots()) {
             if (containsAnyLabel(root, terms, 0)) return true
