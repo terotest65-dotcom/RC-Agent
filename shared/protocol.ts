@@ -327,6 +327,10 @@ export interface Macro {
   steps: MacroStep[]
   /** Reject a run whose {{amount}} param exceeds this value. */
   maxAmount?: number
+  /** True for macros produced by the recorder; scoped to `deviceId`. */
+  recorded?: boolean
+  /** Device that recorded this macro. Recorded macros only show on that device. */
+  deviceId?: string
   createdAt?: number
   updatedAt?: number
 }

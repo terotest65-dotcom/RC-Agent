@@ -30,13 +30,22 @@ const DEFAULT_MACRO = `{
   ]
 }`
 
-type Tab = 'control' | 'notify' | 'phone' | 'macros' | 'recorder' | 'runs' | 'secrets'
+type Tab =
+  | 'control'
+  | 'notify'
+  | 'phone'
+  | 'macros'
+  | 'recorder'
+  | 'recorded'
+  | 'runs'
+  | 'secrets'
 type IconName =
   | 'control'
   | 'notify'
   | 'phone'
   | 'macros'
   | 'recorder'
+  | 'recorded'
   | 'runs'
   | 'secrets'
   | 'camera'
@@ -62,6 +71,7 @@ const TABS: Array<{ key: Tab; label: string; icon: IconName }> = [
   { key: 'phone', label: 'Phone', icon: 'phone' },
   { key: 'macros', label: 'Macros', icon: 'macros' },
   { key: 'recorder', label: 'Recorder', icon: 'recorder' },
+  { key: 'recorded', label: 'Recorded', icon: 'recorded' },
   { key: 'runs', label: 'Runs', icon: 'runs' },
   { key: 'secrets', label: 'Secrets', icon: 'secrets' }
 ]
@@ -72,6 +82,7 @@ const TAB_LABELS: Record<Tab, string> = {
   phone: 'Phone',
   macros: 'Macros',
   recorder: 'Recorder',
+  recorded: 'Recorded',
   runs: 'Runs',
   secrets: 'Secrets'
 }
@@ -186,6 +197,7 @@ export default function App() {
   const [showLog, setShowLog] = useState(false)
   const [appQuery, setAppQuery] = useState('')
   const [macroQuery, setMacroQuery] = useState('')
+  const [recordedQuery, setRecordedQuery] = useState('')
   const [macroEditorOpen, setMacroEditorOpen] = useState(false)
   const [smsMessages, setSmsMessages] = useState<SmsRecord[]>([])
   const [smsLoading, setSmsLoading] = useState(false)
@@ -698,17 +710,63 @@ export default function App() {
   const appLabel = (pkg?: string | null) =>
     apps.find((a) => a.pkg === pkg)?.label ?? pkg ?? 'unknown'
 
+  const savedMacros = useMemo(
+    () => macros.filter((macro) => !macro.recorded),
+    [macros]
+  )
+  const deviceRecordedMacros = useMemo(
+    () =>
+      selectedId
+        ? macros.filter(
+            (macro) => macro.recorded && macro.deviceId === selectedId
+          )
+        : [],
+    [macros, selectedId]
+  )
+  const matchesMacroQuery = (macro: Macro, query: string) => {
+    const app = apps.find((item) => item.pkg === macro.appPackage)?.label ?? ''
+    return [macro.name, macro.id, macro.appPackage ?? '', app].some((value) =>
+      value.toLowerCase().includes(query)
+    )
+  }
   const visibleMacros = useMemo(() => {
     const query = macroQuery.trim().toLowerCase()
-    if (!query) return macros
-    return macros.filter((macro) => {
-      const app =
-        apps.find((item) => item.pkg === macro.appPackage)?.label ?? ''
-      return [macro.name, macro.id, macro.appPackage ?? '', app].some((value) =>
-        value.toLowerCase().includes(query)
-      )
-    })
-  }, [apps, macroQuery, macros])
+    if (!query) return savedMacros
+    return savedMacros.filter((macro) => matchesMacroQuery(macro, query))
+  }, [apps, macroQuery, savedMacros])
+  const visibleRecordedMacros = useMemo(() => {
+    const query = recordedQuery.trim().toLowerCase()
+    if (!query) return deviceRecordedMacros
+    return deviceRecordedMacros.filter((macro) =>
+      matchesMacroQuery(macro, query)
+    )
+  }, [apps, deviceRecordedMacros, recordedQuery])
+  const recordedTypedEntries = useMemo(() => {
+    const entries: Array<{
+      key: string
+      macroName: string
+      app: string
+      text: string
+      secret: boolean
+    }> = []
+    for (const macro of deviceRecordedMacros) {
+      const app = macro.appPackage
+        ? apps.find((item) => item.pkg === macro.appPackage)?.label ??
+          macro.appPackage
+        : 'Any app'
+      macro.steps.forEach((step, index) => {
+        if (step.op !== 'setText' || !step.text) return
+        entries.push({
+          key: `${macro.id}-${index}`,
+          macroName: macro.name,
+          app,
+          text: step.text,
+          secret: step.secret === true
+        })
+      })
+    }
+    return entries
+  }, [apps, deviceRecordedMacros])
 
   const tapElement = (element: Element) => {
     if (!selected || !snapshot) return
@@ -834,7 +892,7 @@ export default function App() {
     setMacroDraft(JSON.stringify(macro, null, 2))
     setMacroError(null)
     setMacroEditorOpen(true)
-    setTab('macros')
+    setTab(macro.recorded ? 'recorded' : 'macros')
   }
 
   const deleteMacro = (macro: Macro) => {
@@ -924,6 +982,19 @@ export default function App() {
     setTyping('')
   }
 
+  const copyRecordedTyped = async () => {
+    if (recordedTypedEntries.length === 0) return
+    try {
+      await navigator.clipboard.writeText(
+        recordedTypedEntries
+          .map((entry) => `${entry.macroName}: ${entry.text}`)
+          .join('\n')
+      )
+    } catch {
+      // Clipboard access can be denied; the list is still visible.
+    }
+  }
+
   const draftMacro = () => {
     const chronological = [...normalizeRecordEvents(recordEvents)]
       .reverse()
@@ -993,11 +1064,13 @@ export default function App() {
     const draft = {
       name: `Recorded ${new Date().toLocaleTimeString()}`,
       appPackage: firstApp,
+      recorded: true,
+      deviceId: selected?.id,
       steps
     }
     setMacroDraft(JSON.stringify(draft, null, 2))
     setMacroError(null)
-    setTab('macros')
+    setTab('recorded')
     appendLog(`drafted macro with ${steps.length} steps`)
   }
 
@@ -1006,8 +1079,9 @@ export default function App() {
     control: null,
     notify: null,
     phone: selected?.telephony?.sims.length ?? 0,
-    macros: macros.length,
+    macros: savedMacros.length,
     recorder: recordEvents.length,
+    recorded: deviceRecordedMacros.length,
     runs: runs.length,
     secrets: secrets.length
   }
@@ -1497,8 +1571,8 @@ export default function App() {
                   <section className="panel">
                     <div className="panel-head">
                       <div>
-                        <h2>Macros</h2>
-                        <span className="panel-sub">{macros.length} saved</span>
+                        <h2>Saved macros</h2>
+                        <span className="panel-sub">{savedMacros.length} saved</span>
                       </div>
                       <div className="panel-actions">
                         <button
@@ -1521,7 +1595,7 @@ export default function App() {
                     </div>
 
                     <QuickUpiPayPanel
-                      macros={macros}
+                      macros={savedMacros}
                       secrets={secrets}
                       disabled={runDisabled}
                       online={selected.online}
@@ -1544,7 +1618,7 @@ export default function App() {
                           />
                           <span className="panel-sub">
                             {macroQuery.trim()
-                              ? `${visibleMacros.length} of ${macros.length}`
+                              ? `${visibleMacros.length} of ${savedMacros.length}`
                               : ''}
                           </span>
                         </div>
@@ -1572,46 +1646,149 @@ export default function App() {
                             />
                           ))}
                         </div>
-                        {macros.length === 0 && (
-                          <p className="empty">No macros yet.</p>
+                        {savedMacros.length === 0 && (
+                          <p className="empty">No saved macros yet.</p>
                         )}
-                        {macros.length > 0 && visibleMacros.length === 0 && (
+                        {savedMacros.length > 0 && visibleMacros.length === 0 && (
                           <p className="empty">
-                            No macros match “{macroQuery.trim()}”.
+                            No saved macros match “{macroQuery.trim()}”.
                           </p>
                         )}
                       </div>
 
                       {macroEditorOpen && (
-                        <div className="macro-editor-panel">
-                          <div className="editor-head">
-                            <h3>JSON definition</h3>
-                            <div className="panel-actions">
-                              <button
-                                className="btn btn-ghost btn-small"
-                                onClick={() => setMacroEditorOpen(false)}
-                              >
-                                Close
-                              </button>
-                              <button
-                                className="btn btn-primary btn-small"
-                                onClick={saveMacro}
-                              >
-                                Save macro
-                              </button>
-                            </div>
-                          </div>
-                          {macroError && (
-                            <p className="error">{macroError}</p>
-                          )}
-                          <textarea
-                            value={macroDraft}
-                            onChange={(event) =>
-                              setMacroDraft(event.target.value)
-                            }
-                            spellCheck={false}
-                          />
+                        <MacroEditorPanel
+                          draft={macroDraft}
+                          error={macroError}
+                          onDraft={setMacroDraft}
+                          onSave={saveMacro}
+                          onClose={() => setMacroEditorOpen(false)}
+                        />
+                      )}
+                    </div>
+                  </section>
+                )}
+
+                {tab === 'recorded' && (
+                  <section className="panel">
+                    <div className="panel-head">
+                      <div>
+                        <h2>Recorded macros</h2>
+                        <span className="panel-sub">
+                          {selected.name} · {deviceRecordedMacros.length}{' '}
+                          recorded
+                        </span>
+                      </div>
+                      <div className="panel-actions">
+                        <button
+                          className="btn btn-ghost"
+                          onClick={() => sendRaw({ t: 'macroList' })}
+                        >
+                          Refresh
+                        </button>
+                      </div>
+                    </div>
+                    <p className="hint recorded-hint">
+                      Recorded macros are scoped to {selected.name}. They do not
+                      appear for other devices.
+                    </p>
+                    <div
+                      className={`recorded-layout ${macroEditorOpen ? 'editing' : ''}`}
+                    >
+                      <aside className="recorded-typed">
+                        <div className="list-head">
+                          <h3>Typed text</h3>
+                          <button
+                            className="btn btn-ghost btn-small"
+                            onClick={() => {
+                              void copyRecordedTyped()
+                            }}
+                            disabled={recordedTypedEntries.length === 0}
+                          >
+                            Copy all
+                          </button>
                         </div>
+                        <div className="typed-list">
+                          {recordedTypedEntries.map((entry) => (
+                            <div className="typed-row" key={entry.key}>
+                              <span className="typed-list-app">
+                                {entry.macroName}
+                              </span>
+                              <span className="typed-time">
+                                {entry.app}
+                                {entry.secret ? ' · masked' : ''}
+                              </span>
+                              <code>{entry.text}</code>
+                            </div>
+                          ))}
+                          {recordedTypedEntries.length === 0 && (
+                            <p className="empty">
+                              No typed text recorded for this device.
+                            </p>
+                          )}
+                        </div>
+                      </aside>
+                      <div className="macro-list">
+                        <div className="macro-list-head">
+                          <input
+                            className="input macro-search"
+                            value={recordedQuery}
+                            onChange={(event) =>
+                              setRecordedQuery(event.target.value)
+                            }
+                            placeholder="Search recorded macros"
+                            aria-label="Search recorded macros"
+                          />
+                          <span className="panel-sub">
+                            {recordedQuery.trim()
+                              ? `${visibleRecordedMacros.length} of ${deviceRecordedMacros.length}`
+                              : ''}
+                          </span>
+                        </div>
+                        <div className="macro-cards">
+                          {visibleRecordedMacros.map((macro) => (
+                            <MacroRow
+                              key={macro.id}
+                              macro={macro}
+                              appLabel={appLabel}
+                              secrets={secrets}
+                              disabled={runDisabled}
+                              onRun={runMacro}
+                              onEdit={editMacro}
+                              onDelete={deleteMacro}
+                              onSaveSecret={saveNamedSecret}
+                              onSelectPin={(paramKey, optionValue, secretRef) =>
+                                updateMacroPinRef(
+                                  macro,
+                                  paramKey,
+                                  optionValue,
+                                  secretRef
+                                )
+                              }
+                            />
+                          ))}
+                        </div>
+                        {deviceRecordedMacros.length === 0 && (
+                          <p className="empty">
+                            No macros recorded for {selected.name} yet. Use{' '}
+                            <strong>Record</strong> on the Control tab.
+                          </p>
+                        )}
+                        {deviceRecordedMacros.length > 0 &&
+                          visibleRecordedMacros.length === 0 && (
+                            <p className="empty">
+                              No recorded macros match “{recordedQuery.trim()}”.
+                            </p>
+                          )}
+                      </div>
+                      {macroEditorOpen && (
+                        <MacroEditorPanel
+                          draft={macroDraft}
+                          error={macroError}
+                          onDraft={setMacroDraft}
+                          onSave={saveMacro}
+                          onClose={() => setMacroEditorOpen(false)}
+                        />
                       )}
                     </div>
                   </section>
@@ -1938,6 +2115,13 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
         <svg {...common} aria-hidden="true">
           <circle cx="12" cy="12" r="8.5" />
           <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+        </svg>
+      )
+    case 'recorded':
+      return (
+        <svg {...common} aria-hidden="true">
+          <rect x="4" y="4" width="16" height="16" rx="3" />
+          <path d="M8 12l3 3 5-6" />
         </svg>
       )
     case 'runs':
@@ -4119,6 +4303,42 @@ function QuickUpiPayPanel({
   )
 }
 
+function MacroEditorPanel({
+  draft,
+  error,
+  onDraft,
+  onSave,
+  onClose
+}: {
+  draft: string
+  error: string | null
+  onDraft: (value: string) => void
+  onSave: () => void
+  onClose: () => void
+}) {
+  return (
+    <div className="macro-editor-panel">
+      <div className="editor-head">
+        <h3>JSON definition</h3>
+        <div className="panel-actions">
+          <button className="btn btn-ghost btn-small" onClick={onClose}>
+            Close
+          </button>
+          <button className="btn btn-primary btn-small" onClick={onSave}>
+            Save macro
+          </button>
+        </div>
+      </div>
+      {error && <p className="error">{error}</p>}
+      <textarea
+        value={draft}
+        onChange={(event) => onDraft(event.target.value)}
+        spellCheck={false}
+      />
+    </div>
+  )
+}
+
 function MacroRow({
   macro,
   appLabel,
@@ -4198,6 +4418,9 @@ function MacroRow({
             )}
           </div>
           <div className="macro-meta">
+            {macro.recorded && (
+              <span className="macro-chip macro-chip-recorded">Recorded</span>
+            )}
             <span className="macro-chip">
               {macro.appPackage ? appLabel(macro.appPackage) : 'Any app'}
             </span>
@@ -4438,7 +4661,8 @@ function RecorderPanel({
           <span className="note-label">Note</span>
           <p>
             Press <strong>●</strong> on an app to start a passive recording.
-            Open the app yourself; recording stops when you leave it.
+            Open the app yourself; recording stops when you leave it. Finished
+            recordings appear under <strong>Recorded</strong> for this device.
           </p>
         </div>
       )}

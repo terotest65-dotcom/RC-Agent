@@ -2078,6 +2078,8 @@ function macroFromSession(session: RecordingSession): Macro | null {
     id: randomUUID(),
     name: session.name || `${label} — recorded ${new Date().toLocaleTimeString()}`,
     appPackage: session.appPackage,
+    recorded: true,
+    deviceId: session.deviceId,
     steps,
     createdAt: Date.now(),
     updatedAt: Date.now()
@@ -2096,7 +2098,9 @@ function finalizeSession(session: RecordingSession) {
   saveMacros()
   broadcast({ t: 'macroSaved', macro })
   broadcast({ t: 'macros', macros: [...macros.values()] })
-  log(`recorded macro: ${macro.name} (${macro.steps.length} steps)`)
+  log(
+    `recorded macro: ${macro.name} (${macro.steps.length} steps) for ${session.deviceId}`
+  )
 }
 
 loadMacros()
@@ -2594,6 +2598,12 @@ wss.on('connection', (ws, req) => {
               message,
               rawParams
             )
+            return
+          }
+          if (macro.recorded && macro.deviceId !== target.id) {
+            const message = `recorded macro belongs to device ${macro.deviceId ?? 'unknown'}`
+            fail(message)
+            failRun(target.id, macro.id, macro.name, message, rawParams)
             return
           }
           const params = prepareMacroParams(macro, rawParams)

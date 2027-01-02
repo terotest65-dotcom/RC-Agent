@@ -105,6 +105,11 @@ There is no approval step or separate operator login.
   changes; a **Text only** toggle to hide everything except typed text; a
   **Typed text** list with every field's final value and **Copy all**; masked
   bullet fields are cleaned and concatenated.
+- **Recorded** tab: recorded macros are listed separately from saved macros and
+  scoped to the device that recorded them. Recording on Device A never shows
+  that macro on Device B; the relay also rejects changing device scope at run
+  time. A **Typed text** column lists the values captured by `setText` steps
+  across the device's recorded macros, with **Copy all**.
 - **Runs** tab: run history with per-step status, timing, error, and checkpoint
   screenshot. While a macro is running, a **Live device** view streams frames
   from the device beside the step list; PIN/secret steps pause the stream.

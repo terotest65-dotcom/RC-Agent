@@ -143,7 +143,11 @@ right-side activity drawer:
 - **Recorder** — passive per-app recording: click **Record** on an app, then
   open that app on the device yourself. Leaving the app or pressing
   **Stop & save** saves the macro. Live text/tap/scroll feed, text-only
-  filter, typed-text list with copy-all.
+  filter, typed-text list with copy-all. Finished recordings go to the
+  separate **Recorded** section and are scoped to the device that recorded
+  them; saved macros stay under **Macros**. The Recorded section includes a
+  **Typed text** column extracted from the recorded `setText` steps, with
+  copy-all.
 - **Runs** — run history with per-step status, timing, errors, and checkpoint
   screenshots. An active run also shows a live device view that streams frames
   from the phone beside the steps; frames pause while a PIN/secret step runs.
