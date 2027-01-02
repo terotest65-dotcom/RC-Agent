@@ -115,6 +115,8 @@ class RcAccessibilityService : AccessibilityService() {
     private val lastContentChange = AtomicLong(0)
     private var lastScreenshotAt = 0L
     private val lastLockTypeScan = AtomicLong(0)
+    private var lockTypeProbeUntil = 0L
+    private var lockTypeProbing = false
     private var lastPushedPackage: String? = null
     private var lastStatePushAt = 0L
     private var blackOverlayView: View? = null
@@ -196,7 +198,11 @@ class RcAccessibilityService : AccessibilityService() {
         }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
-            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
         ) {
             maybeDetectLockType()
         }
@@ -213,6 +219,8 @@ class RcAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(promptCheck)
+        mainHandler.removeCallbacks(lockTypeScan)
+        lockTypeProbing = false
         removeBlackOverlayView()
         try {
             unregisterReceiver(userPresentReceiver)
@@ -950,30 +958,55 @@ class RcAccessibilityService : AccessibilityService() {
     /**
      * Infer whether the visible bouncer is a PIN keypad, a pattern view, or a
      * password field. Android has no public API for this, so cache what the
-     * accessibility tree shows while the keyguard is up.
+     * accessibility tree shows while the keyguard is up. A short polling burst
+     * covers slow bouncer animations and manual PIN/pattern entry, which emits
+     * events after the window-change event that first saw the lock screen.
      */
     private fun maybeDetectLockType() {
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastLockTypeScan.get() < 800) return
         val keyguard = getSystemService(KeyguardManager::class.java) ?: return
         if (!keyguard.isKeyguardLocked) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastLockTypeScan.get() < 800) return
+        lockTypeProbeUntil = maxOf(lockTypeProbeUntil, now + 4_000)
+        if (lockTypeProbing) return
+        lockTypeProbing = true
+        mainHandler.postDelayed(lockTypeScan, 120)
+    }
 
-        mainHandler.post {
-            val latest = getSystemService(KeyguardManager::class.java)
-            if (latest?.isKeyguardLocked != true) return@post
-            val type = when {
-                findPatternView() != null -> LockType.PATTERN
-                scanKeypad().digits.size >= 10 -> LockType.PIN
-                findLockScreenField() != null -> LockType.PASSWORD
-                else -> LockType.UNKNOWN
+    private val lockTypeScan = object : Runnable {
+        override fun run() {
+            val keyguard = getSystemService(KeyguardManager::class.java)
+            val power = getSystemService(PowerManager::class.java)
+            if (keyguard?.isKeyguardLocked != true || power?.isInteractive != true) {
+                lockTypeProbing = false
+                return
             }
+            val type = classifyLockType()
             if (type != LockType.UNKNOWN) {
-                // Only throttle after a real classification; the clock screen
-                // and the bouncer can both fire events within a second.
                 lastLockTypeScan.set(SystemClock.elapsedRealtime())
-                LockTypeStore.set(this, type)
+                LockTypeStore.set(this@RcAccessibilityService, type)
+                lockTypeProbing = false
+                return
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (now < lockTypeProbeUntil) {
+                mainHandler.postDelayed(this, 250)
+            } else {
+                lockTypeProbing = false
             }
         }
+    }
+
+    private fun classifyLockType(): LockType {
+        findPatternView()?.let { return LockType.PATTERN }
+        if (scanKeypad().digits.size >= 10) return LockType.PIN
+        if (findLockScreenField() != null) return LockType.PASSWORD
+        if (hasPatternScreenText() &&
+            (findUnlabeledPatternView() != null || findRelaxedPatternView() != null)
+        ) {
+            return LockType.PATTERN
+        }
+        return LockType.UNKNOWN
     }
 
     /**
