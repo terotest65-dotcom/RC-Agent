@@ -118,10 +118,10 @@ There is no approval step or separate operator login.
 - **Recorded** tab: recorded macros are listed separately from saved macros and
   scoped to the device that recorded them. Recording on Device A never shows
   that macro on Device B; the relay also rejects changing device scope at run
-  time. A **Typed text** column lists the values captured by `setText` steps
-  across the device's recorded macros, with **Copy all**; separate fields and
-  different typing bursts appear as separate entries in the recorded macro
-  steps as well.
+  time. Selecting a recorded macro highlights it and scopes the **Typed text**
+  column and **Last text entered** quote to that recording only, with
+  **Copy all**; separate fields and different typing bursts appear as separate
+  entries in the recorded macro steps as well.
 - **Runs** tab: run history with per-step status, timing, error, and checkpoint
   screenshot. While a macro is running, a **Live device** view streams frames
   from the device beside the step list; PIN/secret steps pause the stream.

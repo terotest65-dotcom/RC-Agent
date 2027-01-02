@@ -2213,6 +2213,24 @@ select:focus {
   background: #fbfcfe;
 }
 
+.recorded-typed-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.recorded-typed-title .panel-sub {
+  margin: 0;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.recorded-quote {
+  padding-top: 12px;
+  padding-bottom: 14px;
+}
+
 .recorded-typed .typed-list {
   max-height: 560px;
   overflow: auto;
@@ -2283,6 +2301,22 @@ select:focus {
 
 .macro-row:hover {
   border-color: #d5dbe5;
+}
+
+.macro-row.selectable {
+  cursor: pointer;
+}
+
+.macro-row.selected {
+  border-color: var(--primary);
+  background: #f8fbff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
+}
+
+.macro-chip-selected {
+  border-color: #b2ccff;
+  background: #eff6ff;
+  color: var(--primary-strong);
 }
 
 .macro-card-head {

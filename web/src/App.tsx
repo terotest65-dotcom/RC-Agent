@@ -292,6 +292,7 @@ export default function App() {
   const [appQuery, setAppQuery] = useState('')
   const [macroQuery, setMacroQuery] = useState('')
   const [recordedQuery, setRecordedQuery] = useState('')
+  const [selectedRecordedId, setSelectedRecordedId] = useState<string | null>(null)
   const [macroEditorOpen, setMacroEditorOpen] = useState(false)
   const [smsMessages, setSmsMessages] = useState<SmsRecord[]>([])
   const [smsLoading, setSmsLoading] = useState(false)
@@ -1043,11 +1044,20 @@ export default function App() {
   const deviceRecordedMacros = useMemo(
     () =>
       selectedId
-        ? macros.filter(
-            (macro) => macro.recorded && macro.deviceId === selectedId
-          )
+        ? macros
+            .filter(
+              (macro) => macro.recorded && macro.deviceId === selectedId
+            )
+            .sort((left, right) => (right.createdAt ?? 0) - (left.createdAt ?? 0))
         : [],
     [macros, selectedId]
+  )
+  const selectedRecordedMacro = useMemo(
+    () =>
+      deviceRecordedMacros.find((macro) => macro.id === selectedRecordedId) ??
+      deviceRecordedMacros[0] ??
+      null,
+    [deviceRecordedMacros, selectedRecordedId]
   )
   const matchesMacroQuery = (macro: Macro, query: string) => {
     const app = apps.find((item) => item.pkg === macro.appPackage)?.label ?? ''
@@ -1070,29 +1080,35 @@ export default function App() {
   const recordedTypedEntries = useMemo(() => {
     const entries: Array<{
       key: string
-      macroName: string
       app: string
       text: string
       secret: boolean
     }> = []
-    for (const macro of deviceRecordedMacros) {
-      const app = macro.appPackage
-        ? apps.find((item) => item.pkg === macro.appPackage)?.label ??
-          macro.appPackage
-        : 'Any app'
-      macro.steps.forEach((step, index) => {
-        if (step.op !== 'setText' || !step.text) return
-        entries.push({
-          key: `${macro.id}-${index}`,
-          macroName: macro.name,
-          app,
-          text: step.text,
-          secret: step.secret === true
-        })
+    if (!selectedRecordedMacro) return entries
+    const app = selectedRecordedMacro.appPackage
+      ? apps.find((item) => item.pkg === selectedRecordedMacro.appPackage)
+          ?.label ?? selectedRecordedMacro.appPackage
+      : 'Any app'
+    selectedRecordedMacro.steps.forEach((step, index) => {
+      if (step.op !== 'setText' || !step.text) return
+      entries.push({
+        key: `${selectedRecordedMacro.id}-${index}`,
+        app,
+        text: step.text,
+        secret: step.secret === true
       })
-    }
+    })
     return entries
-  }, [apps, deviceRecordedMacros])
+  }, [apps, selectedRecordedMacro])
+
+  useEffect(() => {
+    setSelectedRecordedId((current) => {
+      if (current && deviceRecordedMacros.some((macro) => macro.id === current)) {
+        return current
+      }
+      return deviceRecordedMacros[0]?.id ?? null
+    })
+  }, [deviceRecordedMacros])
 
   const tapElement = (element: Element) => {
     if (!selected || !snapshot) return
@@ -1348,7 +1364,7 @@ export default function App() {
     try {
       await navigator.clipboard.writeText(
         recordedTypedEntries
-          .map((entry) => `${entry.macroName}: ${entry.text}`)
+          .map((entry) => `${entry.app}: ${entry.text}`)
           .join('\n')
       )
     } catch {
@@ -2122,12 +2138,44 @@ export default function App() {
                       Recorded macros are scoped to {selected.name}. They do not
                       appear for other devices.
                     </p>
+                    <div className="recorder-quote recorded-quote">
+                      <span className="quote-label">Last text entered</span>
+                      {selectedRecordedMacro &&
+                      recordedTypedEntries.length > 0 ? (
+                        (() => {
+                          const last =
+                            recordedTypedEntries[recordedTypedEntries.length - 1]
+                          return (
+                            <>
+                              <span className="quote-app">
+                                {last.app}
+                                {last.secret ? ' · masked' : ''}
+                              </span>
+                              <blockquote>“{last.text}”</blockquote>
+                            </>
+                          )
+                        })()
+                      ) : (
+                        <blockquote className="quote-empty">
+                          {selectedRecordedMacro
+                            ? 'Nothing typed in this recording.'
+                            : 'Select a recorded macro.'}
+                        </blockquote>
+                      )}
+                    </div>
                     <div
                       className={`recorded-layout ${macroEditorOpen ? 'editing' : ''}`}
                     >
                       <aside className="recorded-typed">
                         <div className="list-head">
-                          <h3>Typed text</h3>
+                          <div className="recorded-typed-title">
+                            <h3>Typed text</h3>
+                            <span className="panel-sub">
+                              {selectedRecordedMacro
+                                ? selectedRecordedMacro.name
+                                : 'No recording selected'}
+                            </span>
+                          </div>
                           <button
                             className="btn btn-ghost btn-small"
                             onClick={() => {
@@ -2142,18 +2190,19 @@ export default function App() {
                           {recordedTypedEntries.map((entry) => (
                             <div className="typed-row" key={entry.key}>
                               <span className="typed-list-app">
-                                {entry.macroName}
+                                {entry.app}
                               </span>
                               <span className="typed-time">
-                                {entry.app}
-                                {entry.secret ? ' · masked' : ''}
+                                {entry.secret ? 'masked' : ''}
                               </span>
                               <code>{entry.text}</code>
                             </div>
                           ))}
                           {recordedTypedEntries.length === 0 && (
                             <p className="empty">
-                              No typed text recorded for this device.
+                              {selectedRecordedMacro
+                                ? 'No typed text in this recording.'
+                                : 'Select a recorded macro to see its typed text.'}
                             </p>
                           )}
                         </div>
@@ -2183,6 +2232,8 @@ export default function App() {
                               appLabel={appLabel}
                               secrets={secrets}
                               disabled={runDisabled}
+                              selected={selectedRecordedMacro?.id === macro.id}
+                              onSelect={() => setSelectedRecordedId(macro.id)}
                               onRun={runMacro}
                               onEdit={editMacro}
                               onDelete={deleteMacro}
@@ -4802,6 +4853,8 @@ function MacroRow({
   appLabel,
   secrets,
   disabled,
+  selected,
+  onSelect,
   onRun,
   onEdit,
   onDelete,
@@ -4812,6 +4865,8 @@ function MacroRow({
   appLabel: (pkg?: string | null) => string
   secrets: SecretInfo[]
   disabled: boolean
+  selected?: boolean
+  onSelect?: () => void
   onRun: (macro: Macro, params: Record<string, string>) => void
   onEdit: (macro: Macro) => void
   onDelete: (macro: Macro) => void
@@ -4864,7 +4919,14 @@ function MacroRow({
   const hasParams = paramEntries.length > 0
 
   return (
-    <div className="macro-row" title={`Macro ID: ${macro.id}`}>
+    <div
+      className={`macro-row${selected ? ' selected' : ''}${
+        onSelect ? ' selectable' : ''
+      }`}
+      title={`Macro ID: ${macro.id}`}
+      onClick={onSelect}
+      aria-current={selected ? 'true' : undefined}
+    >
       <div className="macro-card-head">
         <div className="macro-main">
           <div className="macro-title">
@@ -4876,6 +4938,9 @@ function MacroRow({
             )}
           </div>
           <div className="macro-meta">
+            {selected && (
+              <span className="macro-chip macro-chip-selected">Selected</span>
+            )}
             {macro.recorded && (
               <span className="macro-chip macro-chip-recorded">Recorded</span>
             )}
