@@ -33,8 +33,8 @@ import com.acme.rc.agent.AgentService
  * Detection is best-effort because Android has no public API for the active
  * credential type: the accessibility service learns it while the real bouncer
  * is visible, and the operator can explicitly lock and unlock once to reveal it.
- * The credential is confirmed twice before being stored with the Keystore key
- * and never leaves the device.
+ * The credential is stored once with the Keystore key and never leaves the
+ * device.
  */
 class EnrollUnlockActivity : Activity() {
 
@@ -58,8 +58,6 @@ class EnrollUnlockActivity : Activity() {
     private val pinInput = StringBuilder()
     private var selectedType = LockType.UNKNOWN
     private var userSelectedType = false
-    private var confirmationStep = 0
-    private var pendingSecret: String? = null
     private var awaitingDetection = false
     private var leftForDetection = false
 
@@ -140,8 +138,7 @@ class EnrollUnlockActivity : Activity() {
             awaitingDetection = false
             if (detected.type != LockType.UNKNOWN) {
                 userSelectedType = false
-                if (detected.type != selectedType || confirmationStep != 0) {
-                    resetConfirmation()
+                if (detected.type != selectedType) {
                     selectType(detected.type)
                 }
                 if (wasAwaiting) {
@@ -156,7 +153,7 @@ class EnrollUnlockActivity : Activity() {
             }
             return
         }
-        if (!userSelectedType && confirmationStep == 0 &&
+        if (!userSelectedType &&
             detected.type != LockType.UNKNOWN && detected.type != selectedType
         ) {
             selectType(detected.type)
@@ -164,7 +161,6 @@ class EnrollUnlockActivity : Activity() {
     }
 
     override fun onDestroy() {
-        pendingSecret = null
         pinInput.clear()
         input.setText("")
         super.onDestroy()
@@ -216,7 +212,7 @@ class EnrollUnlockActivity : Activity() {
         val check = ImageView(this).apply {
             setImageResource(R.drawable.ic_check)
             setColorFilter(getColor(R.color.enroll_accent))
-            contentDescription = getString(R.string.enroll_continue)
+            contentDescription = getString(R.string.enroll_save)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(18f), dp(18f), dp(18f), dp(18f))
             setBackgroundResource(R.drawable.bg_lock_key)
@@ -285,7 +281,6 @@ class EnrollUnlockActivity : Activity() {
             showDetectError(R.string.enroll_detect_no_secure_lock)
             return
         }
-        resetConfirmation()
         if (selectedType != LockType.UNKNOWN) applyType(selectedType)
 
         var locked = RcAccessibilityService.instance
@@ -317,9 +312,7 @@ class EnrollUnlockActivity : Activity() {
 
     private fun chooseType(type: LockType) {
         userSelectedType = true
-        val hadProgress = confirmationStep != 0 || pendingSecret != null
-        resetConfirmation()
-        if (type == selectedType && selectedType != LockType.UNKNOWN && !hadProgress) {
+        if (type == selectedType && selectedType != LockType.UNKNOWN) {
             applyType(type)
         } else {
             selectType(type)
@@ -333,22 +326,13 @@ class EnrollUnlockActivity : Activity() {
         updateSaveState()
     }
 
-    private fun resetConfirmation() {
-        confirmationStep = 0
-        pendingSecret = null
-    }
-
     private fun applyType(type: LockType) {
         error.visibility = View.GONE
         pinInput.clear()
         pinDots.setCount(0)
         input.text.clear()
         show.isChecked = false
-        saveButton.text = if (confirmationStep == 0) {
-            getString(R.string.enroll_continue)
-        } else {
-            getString(R.string.enroll_save)
-        }
+        saveButton.text = getString(R.string.enroll_save)
         saveButton.visibility = if (type == LockType.PASSWORD) View.VISIBLE else View.GONE
         when (type) {
             LockType.PIN -> {
@@ -382,29 +366,6 @@ class EnrollUnlockActivity : Activity() {
                 hideKeyboard()
                 activeHint.text = getString(R.string.enroll_choose_prompt)
             }
-        }
-    }
-
-    private fun beginConfirmation() {
-        pendingSecret = currentSecret()
-        confirmationStep = 1
-        error.visibility = View.GONE
-        saveButton.text = getString(R.string.enroll_save)
-        when (selectedType) {
-            LockType.PIN -> {
-                pinInput.clear()
-                pinDots.setCount(0)
-                activeHint.text = getString(R.string.enroll_pin_confirm_prompt)
-            }
-            LockType.PASSWORD -> {
-                input.text.clear()
-                activeHint.text = getString(R.string.enroll_password_confirm_prompt)
-            }
-            LockType.PATTERN -> {
-                patternPad.clear()
-                activeHint.text = getString(R.string.enroll_pattern_confirm_prompt)
-            }
-            LockType.UNKNOWN -> Unit
         }
     }
 
@@ -461,23 +422,9 @@ class EnrollUnlockActivity : Activity() {
             return
         }
 
-        if (confirmationStep == 0) {
-            beginConfirmation()
-            return
-        }
-
-        if (pendingSecret == null || secret != pendingSecret) {
-            resetConfirmation()
-            applyType(selectedType)
-            error.text = getString(R.string.enroll_mismatch)
-            error.visibility = View.VISIBLE
-            return
-        }
-
         try {
             DevicePin.save(this, secret)
             if (DevicePin.read(this) != secret) {
-                resetConfirmation()
                 applyType(selectedType)
                 error.text = getString(R.string.enroll_failed) + " round-trip check failed"
                 error.visibility = View.VISIBLE
@@ -486,7 +433,6 @@ class EnrollUnlockActivity : Activity() {
             LockTypeStore.set(this, selectedType)
             UnlockEnrollment.markPrompted(this)
             UnlockEnrollment.cancel(this)
-            pendingSecret = null
             pinInput.clear()
             AgentService.instance?.refreshState()
             Toast.makeText(this, R.string.enroll_saved, Toast.LENGTH_SHORT).show()

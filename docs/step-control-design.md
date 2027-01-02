@@ -160,9 +160,8 @@ pattern views) and caches that type. The enrollment screen shows the detected
 type and its source above the segmented switcher, falls back to settings/device
 policy when available, and offers a **Lock screen & detect** action that locks
 the device so the operator can reveal the real bouncer with a PIN, pattern, or
-password and unlock back into enrollment. The credential is entered twice
-(including a second pattern draw) before saving, then decrypted back once to
-verify the Keystore round-trip. The operator can still override the detected
+password and unlock back into enrollment. The credential is entered once and validated, then decrypted back once to verify
+the Keystore round-trip. The operator can still override the detected
 type manually at any time.
 
 **App-level locks.** The `appUnlock` command targets the foreground app; the

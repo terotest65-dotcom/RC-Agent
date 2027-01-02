@@ -23,11 +23,6 @@
     <string name="enroll_detect_success">Detected %1$s</string>
     <string name="enroll_detect_failed">Couldn’t detect the lock type. Use your PIN, pattern, or password instead of fingerprint, then try again.</string>
     <string name="enroll_detect_unavailable">Lock the device manually, reveal and use your PIN, pattern, or password, then reopen this screen.</string>
-    <string name="enroll_pin_confirm_prompt">Re-enter your PIN</string>
-    <string name="enroll_pattern_confirm_prompt">Draw your pattern again</string>
-    <string name="enroll_password_confirm_prompt">Re-enter your password</string>
-    <string name="enroll_continue">Continue</string>
-    <string name="enroll_mismatch">Entries didn’t match. Start again.</string>
     <string name="enroll_pin_hint">PIN</string>
     <string name="enroll_password_hint">Password</string>
     <string name="enroll_pin_backspace">Backspace</string>
