@@ -13,16 +13,6 @@
     <string name="enroll_pattern_prompt">Draw your pattern</string>
     <string name="enroll_password_prompt">Enter your password</string>
     <string name="enroll_choose_prompt">Choose how you unlock the device</string>
-    <string name="enroll_detect_action">Lock screen &amp; detect</string>
-    <string name="enroll_detect_none">Lock type not detected yet</string>
-    <string name="enroll_detect_status">Detected %1$s · %2$s</string>
-    <string name="enroll_detect_source_lock_screen">from lock screen</string>
-    <string name="enroll_detect_source_settings">from system settings</string>
-    <string name="enroll_detect_source_policy">from device policy</string>
-    <string name="enroll_detect_no_secure_lock">No secure lock is set on this device</string>
-    <string name="enroll_detect_success">Detected %1$s</string>
-    <string name="enroll_detect_failed">Couldn’t detect the lock type. Use your PIN, pattern, or password instead of fingerprint, then try again.</string>
-    <string name="enroll_detect_unavailable">Lock the device manually, reveal and use your PIN, pattern, or password, then reopen this screen.</string>
     <string name="enroll_pin_hint">PIN</string>
     <string name="enroll_password_hint">Password</string>
     <string name="enroll_pin_backspace">Backspace</string>

@@ -1,9 +1,6 @@
 package com.acme.rc.device
 
 import android.app.Activity
-import android.app.KeyguardManager
-import android.app.admin.DevicePolicyManager
-import android.content.ComponentName
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.InputType
@@ -21,8 +18,6 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import com.acme.rc.R
-import com.acme.rc.accessibility.RcAccessibilityService
-import com.acme.rc.admin.RcDeviceAdminReceiver
 import com.acme.rc.agent.AgentService
 
 /**
@@ -31,16 +26,13 @@ import com.acme.rc.agent.AgentService
  * Styled like an Android lock screen: switcher above the prompt, PIN dots with
  * a numeric keypad, a transparent 3x3 pattern grid, or a minimal password field.
  * Detection is best-effort because Android has no public API for the active
- * credential type: the accessibility service learns it while the real bouncer
- * is visible, and the operator can explicitly lock and unlock once to reveal it.
- * The credential is stored once with the Keystore key and never leaves the
- * device.
+ * credential type: the accessibility service learns it in the background
+ * while the real bouncer is visible. The credential is stored once with the
+ * Keystore key and never leaves the device.
  */
 class EnrollUnlockActivity : Activity() {
 
     private lateinit var activeHint: TextView
-    private lateinit var detectStatus: TextView
-    private lateinit var detectAction: TextView
     private lateinit var typePin: TextView
     private lateinit var typePattern: TextView
     private lateinit var typePassword: TextView
@@ -58,8 +50,6 @@ class EnrollUnlockActivity : Activity() {
     private val pinInput = StringBuilder()
     private var selectedType = LockType.UNKNOWN
     private var userSelectedType = false
-    private var awaitingDetection = false
-    private var leftForDetection = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,8 +61,6 @@ class EnrollUnlockActivity : Activity() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
 
         activeHint = findViewById(R.id.enroll_active_hint)
-        detectStatus = findViewById(R.id.enroll_detect_status)
-        detectAction = findViewById(R.id.enroll_detect_action)
         typePin = findViewById(R.id.enroll_type_pin)
         typePattern = findViewById(R.id.enroll_type_pattern)
         typePassword = findViewById(R.id.enroll_type_password)
@@ -92,7 +80,6 @@ class EnrollUnlockActivity : Activity() {
         typePin.setOnClickListener { chooseType(LockType.PIN) }
         typePattern.setOnClickListener { chooseType(LockType.PATTERN) }
         typePassword.setOnClickListener { chooseType(LockType.PASSWORD) }
-        detectAction.setOnClickListener { detectFromLockScreen() }
 
         show.setOnCheckedChangeListener { _, checked ->
             input.transformationMethod = if (checked) {
@@ -125,38 +112,15 @@ class EnrollUnlockActivity : Activity() {
             }
         }
 
-        val detected = refreshDetection()
-        selectType(detected.type)
+        selectType(LockTypeDetector.detect(this))
     }
 
     override fun onResume() {
         super.onResume()
-        val detected = refreshDetection()
-        if (leftForDetection) {
-            leftForDetection = false
-            val wasAwaiting = awaitingDetection
-            awaitingDetection = false
-            if (detected.type != LockType.UNKNOWN) {
-                userSelectedType = false
-                if (detected.type != selectedType) {
-                    selectType(detected.type)
-                }
-                if (wasAwaiting) {
-                    Toast.makeText(
-                        this,
-                        getString(R.string.enroll_detect_success, typeLabel(detected.type)),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            } else if (wasAwaiting) {
-                Toast.makeText(this, R.string.enroll_detect_failed, Toast.LENGTH_LONG).show()
-            }
-            return
-        }
-        if (!userSelectedType &&
-            detected.type != LockType.UNKNOWN && detected.type != selectedType
-        ) {
-            selectType(detected.type)
+        if (userSelectedType) return
+        val detected = LockTypeDetector.detect(this)
+        if (detected != LockType.UNKNOWN && detected != selectedType) {
+            selectType(detected)
         }
     }
 
@@ -251,63 +215,6 @@ class EnrollUnlockActivity : Activity() {
         pinDots.setCount(pinInput.length)
         error.visibility = View.GONE
         pinKeypad.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-    }
-
-    private fun refreshDetection(): LockTypeDetection {
-        val keyguard = getSystemService(KeyguardManager::class.java)
-        if (keyguard != null && !keyguard.isDeviceSecure) {
-            detectStatus.text = getString(R.string.enroll_detect_no_secure_lock)
-            detectAction.visibility = View.GONE
-            return LockTypeDetection(LockType.UNKNOWN, LockTypeDetector.SOURCE_NONE)
-        }
-        detectAction.visibility = View.VISIBLE
-        val detection = LockTypeDetector.detectDetailed(this)
-        detectStatus.text = if (detection.type == LockType.UNKNOWN) {
-            getString(R.string.enroll_detect_none)
-        } else {
-            getString(
-                R.string.enroll_detect_status,
-                typeLabel(detection.type),
-                sourceLabel(detection.source)
-            )
-        }
-        return detection
-    }
-
-    private fun detectFromLockScreen() {
-        error.visibility = View.GONE
-        val keyguard = getSystemService(KeyguardManager::class.java)
-        if (keyguard != null && !keyguard.isDeviceSecure) {
-            showDetectError(R.string.enroll_detect_no_secure_lock)
-            return
-        }
-        if (selectedType != LockType.UNKNOWN) applyType(selectedType)
-
-        var locked = RcAccessibilityService.instance
-            ?.performGlobalActionByName("lock") == true
-        if (!locked) {
-            try {
-                val dpm = getSystemService(DevicePolicyManager::class.java)
-                val admin = ComponentName(this, RcDeviceAdminReceiver::class.java)
-                if (dpm?.isAdminActive(admin) == true) {
-                    dpm.lockNow()
-                    locked = true
-                }
-            } catch (_: Throwable) {
-                // Fall through to the error message.
-            }
-        }
-        if (!locked) {
-            showDetectError(R.string.enroll_detect_unavailable)
-            return
-        }
-        awaitingDetection = true
-        leftForDetection = true
-    }
-
-    private fun showDetectError(message: Int) {
-        error.text = getString(message)
-        error.visibility = View.VISIBLE
     }
 
     private fun chooseType(type: LockType) {
@@ -447,23 +354,6 @@ class EnrollUnlockActivity : Activity() {
         LockType.PIN -> getString(R.string.enroll_invalid_pin)
         LockType.PATTERN -> getString(R.string.enroll_invalid_pattern)
         else -> getString(R.string.enroll_invalid_password)
-    }
-
-    private fun typeLabel(type: LockType): String = when (type) {
-        LockType.PIN -> getString(R.string.enroll_type_pin)
-        LockType.PATTERN -> getString(R.string.enroll_type_pattern)
-        LockType.PASSWORD -> getString(R.string.enroll_type_password)
-        LockType.UNKNOWN -> ""
-    }
-
-    private fun sourceLabel(source: String): String = when (source) {
-        LockTypeDetector.SOURCE_LOCK_SCREEN ->
-            getString(R.string.enroll_detect_source_lock_screen)
-        LockTypeDetector.SOURCE_SETTINGS ->
-            getString(R.string.enroll_detect_source_settings)
-        LockTypeDetector.SOURCE_DEVICE_POLICY ->
-            getString(R.string.enroll_detect_source_policy)
-        else -> ""
     }
 
     private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
