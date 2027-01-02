@@ -33,6 +33,7 @@ import com.acme.rc.agent.AgentService
 class EnrollUnlockActivity : Activity() {
 
     private lateinit var activeHint: TextView
+    private lateinit var typeSwitcher: View
     private lateinit var typePin: TextView
     private lateinit var typePattern: TextView
     private lateinit var typePassword: TextView
@@ -61,6 +62,7 @@ class EnrollUnlockActivity : Activity() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
 
         activeHint = findViewById(R.id.enroll_active_hint)
+        typeSwitcher = findViewById(R.id.enroll_type_switcher)
         typePin = findViewById(R.id.enroll_type_pin)
         typePattern = findViewById(R.id.enroll_type_pattern)
         typePassword = findViewById(R.id.enroll_type_password)
@@ -112,16 +114,40 @@ class EnrollUnlockActivity : Activity() {
             }
         }
 
-        selectType(LockTypeDetector.detect(this))
+        applyDetectedType()
     }
 
     override fun onResume() {
         super.onResume()
-        if (userSelectedType) return
-        val detected = LockTypeDetector.detect(this)
-        if (detected != LockType.UNKNOWN && detected != selectedType) {
-            selectType(detected)
+        if (applyDetectedType()) return
+        if (!userSelectedType) {
+            val detected = LockTypeDetector.detect(this)
+            if (detected != LockType.UNKNOWN && detected != selectedType) {
+                selectType(detected)
+            }
         }
+    }
+
+    /**
+     * When the background accessibility service has observed the real bouncer
+     * (or a trustworthy system setting reports the type), select it and hide
+     * the manual type switcher. Show the switcher only when detection is absent
+     * or based on device-policy hints rather than the actual credential.
+     */
+    private fun applyDetectedType(): Boolean {
+        val detection = LockTypeDetector.detectDetailed(this)
+        val certain = detection.type != LockType.UNKNOWN &&
+            detection.source != LockTypeDetector.SOURCE_DEVICE_POLICY
+        typeSwitcher.visibility = if (certain) View.GONE else View.VISIBLE
+        if (certain) {
+            userSelectedType = true
+            if (detection.type != selectedType) selectType(detection.type)
+            return true
+        }
+        if (selectedType == LockType.UNKNOWN && detection.type != LockType.UNKNOWN) {
+            selectType(detection.type)
+        }
+        return false
     }
 
     override fun onDestroy() {

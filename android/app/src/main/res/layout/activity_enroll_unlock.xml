@@ -33,6 +33,7 @@
                 android:textStyle="bold" />
 
             <LinearLayout
+                android:id="@+id/enroll_type_switcher"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"

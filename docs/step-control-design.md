@@ -157,9 +157,9 @@ automatic open.
 The accessibility service classifies the visible bouncer as a PIN keypad, a
 pattern view, or a password field (including label hints and relaxed pattern
 views) in the background and caches that type. When enrollment opens it uses
-the cached type automatically, falling back to settings/device policy when
-available, while keeping the simple PIN/pattern/password switcher for manual
-override. The credential is entered once and validated, then decrypted back
+the cached type automatically and hides the PIN/pattern/password switcher when
+the type is known with certainty; the switcher appears only when detection is
+absent or only a device-policy hint is available. The credential is entered once and validated, then decrypted back
 once to verify the Keystore round-trip.
 
 **App-level locks.** The `appUnlock` command targets the foreground app; the
