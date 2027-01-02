@@ -2138,31 +2138,19 @@ export default function App() {
                       Recorded macros are scoped to {selected.name}. They do not
                       appear for other devices.
                     </p>
-                    <div className="recorder-quote recorded-quote">
-                      <span className="quote-label">Last text entered</span>
-                      {selectedRecordedMacro &&
-                      recordedTypedEntries.length > 0 ? (
-                        (() => {
-                          const last =
-                            recordedTypedEntries[recordedTypedEntries.length - 1]
-                          return (
-                            <>
-                              <span className="quote-app">
-                                {last.app}
-                                {last.secret ? ' · masked' : ''}
-                              </span>
-                              <blockquote>“{last.text}”</blockquote>
-                            </>
-                          )
-                        })()
-                      ) : (
-                        <blockquote className="quote-empty">
-                          {selectedRecordedMacro
-                            ? 'Nothing typed in this recording.'
-                            : 'Select a recorded macro.'}
-                        </blockquote>
-                      )}
-                    </div>
+                    <RecordedLastText
+                      key={selectedRecordedMacro?.id ?? 'none'}
+                      last={
+                        recordedTypedEntries.length > 0
+                          ? recordedTypedEntries[
+                              recordedTypedEntries.length - 1
+                            ]
+                          : null
+                      }
+                      hasRecording={!!selectedRecordedMacro}
+                      secrets={secrets}
+                      onSaveSecret={saveNamedSecret}
+                    />
                     <div
                       className={`recorded-layout ${macroEditorOpen ? 'editing' : ''}`}
                     >
@@ -4804,6 +4792,126 @@ function QuickUpiPayPanel({
         </div>
       </details>
     </section>
+  )
+}
+
+function RecordedLastText({
+  last,
+  hasRecording,
+  secrets,
+  onSaveSecret
+}: {
+  last: { app: string; text: string; secret: boolean } | null
+  hasRecording: boolean
+  secrets: SecretInfo[]
+  onSaveSecret: (name: string, value: string) => boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [savedName, setSavedName] = useState<string | null>(null)
+  const trimmed = name.trim()
+  const existing = !!trimmed && secrets.some((secret) => secret.name === trimmed)
+  const canSave = !!last && !!trimmed && !existing
+
+  const openForm = () => {
+    const common = ['upi-pin', 'upi-pin-2', 'upi-pin-3']
+    const suggestion =
+      common.find(
+        (ref) => !secrets.some((secret) => secret.name === ref)
+      ) ?? ''
+    setName(suggestion)
+    setSavedName(null)
+    setOpen(true)
+  }
+
+  const save = () => {
+    if (!last || !canSave) return
+    if (onSaveSecret(trimmed, last.text)) {
+      setSavedName(trimmed)
+      setOpen(false)
+      setName('')
+    }
+  }
+
+  return (
+    <div className="recorder-quote recorded-quote">
+      <div className="recorded-quote-head">
+        <span className="quote-label">Last text entered</span>
+        {last && !open && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-small recorded-secret-button"
+            onClick={openForm}
+          >
+            <Icon name="secrets" size={15} />
+            Save as secret
+          </button>
+        )}
+      </div>
+      {last ? (
+        <>
+          <span className="quote-app">
+            {last.app}
+            {last.secret ? ' · masked' : ''}
+          </span>
+          <blockquote>“{last.text}”</blockquote>
+        </>
+      ) : (
+        <blockquote className="quote-empty">
+          {hasRecording
+            ? 'Nothing typed in this recording.'
+            : 'Select a recorded macro.'}
+        </blockquote>
+      )}
+      {open && last && (
+        <div className="recorded-secret-form">
+          <input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                save()
+              } else if (event.key === 'Escape') {
+                setOpen(false)
+                setName('')
+              }
+            }}
+            placeholder="Secret name (e.g. upi-pin)"
+            aria-label="Secret name"
+            autoFocus
+          />
+          <button
+            type="button"
+            className="btn btn-primary btn-small"
+            disabled={!canSave}
+            onClick={save}
+          >
+            Save
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            onClick={() => {
+              setOpen(false)
+              setName('')
+            }}
+          >
+            Cancel
+          </button>
+          {existing && (
+            <span className="recorded-secret-hint">
+              A secret named “{trimmed}” already exists.
+            </span>
+          )}
+        </div>
+      )}
+      {savedName && !open && (
+        <div className="recorded-secret-saved">
+          Saved as <code>{savedName}</code>
+        </div>
+      )}
+    </div>
   )
 }
 
